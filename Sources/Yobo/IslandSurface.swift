@@ -25,6 +25,7 @@ final class IslandSurface: NSView {
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
         backplate.fillColor = NSColor(Palette.background).cgColor
+        backplate.zPosition = -1
         layer?.addSublayer(backplate)
         hosting.sizingOptions = []
         hosting.autoresizingMask = [.width, .height]

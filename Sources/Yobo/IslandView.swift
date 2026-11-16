@@ -11,7 +11,10 @@ enum Palette {
 
 struct IslandShape: Shape {
     /**
-     * Draws a top-attached island with soft shoulders and rounded lower corners.
+     * Draws a full-width, top-attached island with rounded lower corners.
+     *
+     * The vertical sides fill the window bounds so transparent gutters cannot
+     * expose menu-bar content while the window changes width.
      *
      * @param {CGRect} rect - The current animated panel bounds.
      * @returns {Path} The continuous outline used for drawing and clipping.
@@ -19,20 +22,16 @@ struct IslandShape: Shape {
      * IslandShape().fill(.black)
      */
     func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        let shoulder: CGFloat = min(10, h / 4)
-        let radius: CGFloat = min(26, h * 0.48)
+        guard rect.width > 0, rect.height > 0 else { return Path() }
+        let radius: CGFloat = min(26, rect.height * 0.48)
         return Path { path in
-            path.move(to: .zero)
-            path.addLine(to: CGPoint(x: w, y: 0))
-            path.addQuadCurve(to: CGPoint(x: w - shoulder, y: shoulder), control: CGPoint(x: w - shoulder, y: 0))
-            path.addLine(to: CGPoint(x: w - shoulder, y: h - radius))
-            path.addQuadCurve(to: CGPoint(x: w - shoulder - radius, y: h), control: CGPoint(x: w - shoulder, y: h))
-            path.addLine(to: CGPoint(x: shoulder + radius, y: h))
-            path.addQuadCurve(to: CGPoint(x: shoulder, y: h - radius), control: CGPoint(x: shoulder, y: h))
-            path.addLine(to: CGPoint(x: shoulder, y: shoulder))
-            path.addQuadCurve(to: .zero, control: CGPoint(x: shoulder, y: 0))
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - radius))
+            path.addQuadCurve(to: CGPoint(x: rect.maxX - radius, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX + radius, y: rect.maxY))
+            path.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - radius), control: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
             path.closeSubpath()
         }
     }
@@ -57,21 +56,24 @@ struct IslandView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            ZStack(alignment: .top) {
-                expandedContent
-                    .frame(width: model.expandedSize.width, height: geometry.size.height, alignment: .top)
-                    .opacity(contentVisible ? 1 : 0)
-                    .offset(y: contentVisible ? 0 : -7)
-                    .blur(radius: contentVisible ? 0 : 3)
-                    .allowsHitTesting(model.expanded && contentVisible)
-                    .accessibilityHidden(!model.expanded)
-
-                compactContent
-                    .opacity(model.expanded ? 0 : 1)
-                    .animation(.easeOut(duration: 0.10), value: model.expanded)
-                    .allowsHitTesting(!model.expanded)
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+            Color.clear
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .overlay(alignment: .top) {
+                    expandedContent
+                        .frame(width: model.expandedSize.width, height: geometry.size.height, alignment: .top)
+                        .opacity(contentVisible ? 1 : 0)
+                        .offset(y: contentVisible ? 0 : -7)
+                        .blur(radius: contentVisible ? 0 : 3)
+                        .allowsHitTesting(model.expanded && contentVisible)
+                        .accessibilityHidden(!model.expanded)
+                }
+                .overlay(alignment: .top) {
+                    compactContent
+                        .frame(width: geometry.size.width, alignment: .top)
+                        .opacity(model.expanded ? 0 : 1)
+                        .animation(.easeOut(duration: 0.10), value: model.expanded)
+                        .allowsHitTesting(!model.expanded)
+                }
         }
         .clipShape(IslandShape())
         .environment(\.colorScheme, .dark)

@@ -1,8 +1,72 @@
 import XCTest
 import AppKit
+import SwiftUI
 @testable import Yobo
 
 final class PersistenceTests: XCTestCase {
+    /**
+     * Verifies visible compact branding on both notched and ordinary displays.
+     *
+     * Rendering the actual SwiftUI root catches oversized invisible siblings that
+     * can push the logo outside the compact viewport despite correct window bounds.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports a compact state with no visible branding.
+     * @throws {Error} The offscreen SwiftUI image could not be rendered.
+     * @example
+     * swift test --filter testCompactLogoRemainsVisible
+     */
+    func testCompactLogoRemainsVisible() async throws {
+        try await MainActor.run {
+            _ = NSApplication.shared
+            let suite = "dev.aodjo.Yobo.tests.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            let model = YoboModel(defaults: defaults)
+            defer {
+                model.shutdown()
+                defaults.removePersistentDomain(forName: suite)
+            }
+            for (notch, size) in [
+                (CGFloat(0), CGSize(width: 160, height: 34)),
+                (CGFloat(0), CGSize(width: 230, height: 70)),
+                (CGFloat(185), CGSize(width: 317, height: 35)),
+                (CGFloat(185), CGSize(width: 380, height: 160))
+            ] {
+                model.notchWidth = notch
+                model.compactSize = size
+                let renderer = ImageRenderer(content: IslandView(model: model).frame(width: size.width, height: size.height))
+                renderer.scale = 2
+                let image = try XCTUnwrap(renderer.cgImage)
+                let bitmap = NSBitmapImageRep(cgImage: image)
+                var logoPixels = 0
+                for y in 8..<Int(size.height * 2 - 8) {
+                    for x in 30..<130 {
+                        if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                           color.alphaComponent > 0.6 && min(color.redComponent, color.greenComponent, color.blueComponent) > 0.6 {
+                            logoPixels += 1
+                        }
+                    }
+                }
+                XCTAssertGreaterThan(logoPixels, 15, "The compact logo must be painted inside a \(size.width)-point viewport.")
+            }
+        }
+    }
+
+    /**
+     * Verifies that transparent side gutters cannot expose underlying menu-bar content.
+     *
+     * @returns {Void} No value; XCTest reports an unfilled side edge.
+     * @example
+     * swift test --filter testIslandHasNoTransparentSideGutters
+     */
+    func testIslandHasNoTransparentSideGutters() {
+        for size in [CGSize(width: 160, height: 34), CGSize(width: 317, height: 35), CGSize(width: 432, height: 280)] {
+            let path = IslandShape().path(in: CGRect(origin: .zero, size: size))
+            XCTAssertTrue(path.contains(CGPoint(x: 0.5, y: size.height / 2)))
+            XCTAssertTrue(path.contains(CGPoint(x: size.width - 0.5, y: size.height / 2)))
+        }
+    }
+
     /**
      * Verifies native top attachment and backplate coverage while panel sizes change.
      *
@@ -37,6 +101,7 @@ final class PersistenceTests: XCTestCase {
                 surface.updateGeometry()
                 surface.layoutSubtreeIfNeeded()
                 let backplate = try XCTUnwrap(surface.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
+                XCTAssertTrue(backplate.animationKeys()?.isEmpty ?? true)
                 XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5)
                 XCTAssertEqual(surface.bounds.size, size)
                 XCTAssertEqual(backplate.frame.size, size)

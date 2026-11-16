@@ -40,7 +40,7 @@ struct IslandShape: Shape {
 struct YoboMark: View {
     var small = false
     var body: some View {
-        HStack(spacing: small ? 3 : 4) {
+        HStack(spacing: small ? 4 : 6) {
             Capsule().frame(width: small ? 4 : 5, height: small ? 7 : 10).rotationEffect(.degrees(-12))
             Capsule().frame(width: small ? 4 : 5, height: small ? 7 : 10).rotationEffect(.degrees(12))
         }

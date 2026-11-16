@@ -14,7 +14,7 @@ struct UtilitySwitcher: View {
         ZStack(alignment: .bottom) {
             Color.clear
             HStack(spacing: 10) {
-                ForEach(Utility.allCases, id: \.self) { utility in
+                ForEach([Utility.dropfile, .focus, .home, .notes], id: \.self) { utility in
                     Button { model.select(utility) } label: {
                         Image(systemName: utility.symbol)
                             .font(.system(size: 14, weight: .regular))

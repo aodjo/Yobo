@@ -174,14 +174,6 @@ struct IslandView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.8))
                 .contentTransition(.opacity)
-            Button { model.onToggle?() } label: {
-                Image(systemName: "minus").font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Palette.secondary).frame(width: 23, height: 23)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("접기 · Esc")
-            .accessibilityLabel("Yobo 접기")
         }
         .padding(.horizontal, 28)
         .frame(height: 38)

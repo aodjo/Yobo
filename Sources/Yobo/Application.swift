@@ -316,7 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func positionCanvas() {
         guard let screen, let panel else { return }
         let canvasSize = CGSize(width: max(model.expandedSize.width, model.compactSize.width) + 24,
-                                height: (Utility.allCases.map(\.height).max() ?? 368) + 24)
+                                height: (Utility.allCases.map(\.height).max() ?? model.expandedSize.height) + 24)
         panel.setFrame(NSRect(x: screen.frame.midX - canvasSize.width / 2,
                               y: screen.frame.maxY - canvasSize.height,
                               width: canvasSize.width, height: canvasSize.height), display: false)

@@ -250,7 +250,7 @@ struct UtilityHeading: View {
             Spacer()
             Text(subtitle).font(.system(size: 10)).foregroundStyle(Palette.secondary)
         }
-        .padding(.bottom, 14)
+        .padding(.bottom, 8)
     }
 }
 
@@ -258,94 +258,91 @@ struct DropfileView: View {
     @ObservedObject var model: YoboModel
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             UtilityHeading(title: "Dropfile", subtitle: "파일이 잠시 머무는 곳")
-                .padding(.bottom, -6)
-            HStack(alignment: .center, spacing: 10) {
-                Text("PINNED").font(.system(size: 8, weight: .semibold)).tracking(1.5).foregroundStyle(Palette.tertiary)
-                    .frame(width: 47, alignment: .leading)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(model.pinned) { item in
-                            Button { model.open(item) } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "folder.fill").foregroundStyle(Palette.accent.opacity(0.8))
-                                    Text(item.resolve().lastPathComponent).lineLimit(1)
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("PINNED").font(.system(size: 8, weight: .semibold)).tracking(1.5).foregroundStyle(Palette.tertiary)
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(model.pinned) { item in
+                                Button { model.open(item) } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "folder.fill").foregroundStyle(Palette.accent.opacity(0.8))
+                                        Text(item.resolve().lastPathComponent).lineLimit(1)
+                                    }
+                                    .font(.system(size: 10, weight: .medium))
+                                    .padding(.horizontal, 9).frame(maxWidth: .infinity, alignment: .leading).frame(height: 28)
+                                    .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
                                 }
-                                .font(.system(size: 10, weight: .medium))
-                                .padding(.horizontal, 9).frame(height: 29)
-                                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
+                                .buttonStyle(SoftButtonStyle())
+                                .help(item.resolve().path)
+                                .contextMenu {
+                                    Button("Finder에서 보기") { model.reveal(item) }
+                                    Button("고정 해제") { model.remove(item, pin: true) }
+                                }
+                            }
+                            Button { model.chooseFiles(pin: true) } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "plus")
+                                    if model.pinned.isEmpty { Text("폴더 고정") }
+                                }
+                                .font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                                .padding(.horizontal, 9).frame(maxWidth: .infinity, alignment: .leading).frame(height: 28)
+                                .background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 7))
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(.white.opacity(0.09), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
                             }
                             .buttonStyle(SoftButtonStyle())
-                            .help(item.resolve().path)
-                            .contextMenu {
-                                Button("Finder에서 보기") { model.reveal(item) }
-                                Button("고정 해제") { model.remove(item, pin: true) }
-                            }
+                            .help("자주 쓰는 폴더 고정")
+                            .accessibilityLabel("폴더 고정")
                         }
-                        Button { model.chooseFiles(pin: true) } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "plus")
-                                if model.pinned.isEmpty { Text("폴더 고정") }
-                            }
-                            .font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                            .padding(.horizontal, 9).frame(height: 29)
-                            .background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 7))
-                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(.white.opacity(0.09), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                        }
-                        .buttonStyle(SoftButtonStyle())
-                        .help("자주 쓰는 폴더 고정")
-                        .accessibilityLabel("폴더 고정")
                     }
                 }
-            }
+                .frame(width: 134, height: 92)
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 15)
-                    .fill(model.dragging ? Palette.accent.opacity(0.10) : .white.opacity(0.025))
-                RoundedRectangle(cornerRadius: 15)
-                    .stroke(model.dragging ? Palette.accent.opacity(0.7) : .white.opacity(0.11), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                if model.shelf.isEmpty {
-                    Button { model.chooseFiles(pin: false) } label: {
-                        VStack(spacing: 8) {
-                            Image(systemName: "tray.and.arrow.down")
-                                .font(.system(size: 24, weight: .ultraLight)).foregroundStyle(Palette.accent.opacity(0.8))
-                                .offset(y: model.dragging ? 3 : 0)
-                            Text(model.dragging ? "여기에 놓아주세요" : "파일을 잠시 놓아두세요")
-                                .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                            Text("끌어서 담고, 필요할 때 꺼내 쓰세요")
-                                .font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dropfile에 파일 담기")
-                } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(model.shelf) { item in
-                                FileTile(model: model, item: item)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 15)
+                        .fill(model.dragging ? Palette.accent.opacity(0.10) : .white.opacity(0.025))
+                    RoundedRectangle(cornerRadius: 15)
+                        .stroke(model.dragging ? Palette.accent.opacity(0.7) : .white.opacity(0.11), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    if model.shelf.isEmpty {
+                        Button { model.chooseFiles(pin: false) } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: "tray.and.arrow.down")
+                                    .font(.system(size: 24, weight: .ultraLight)).foregroundStyle(Palette.accent.opacity(0.8))
+                                    .offset(y: model.dragging ? 3 : 0)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(model.dragging ? "여기에 놓아주세요" : "파일을 잠시 놓아두세요")
+                                        .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                                    Text("끌어서 담고, 필요할 때 꺼내 쓰세요")
+                                        .font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                                }
                             }
-                            Button { model.chooseFiles(pin: false) } label: {
-                                Image(systemName: "plus").font(.system(size: 16, weight: .light))
-                                    .foregroundStyle(Palette.secondary).frame(width: 42, height: 62)
-                                    .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
-                            }
-                            .buttonStyle(SoftButtonStyle()).help("파일 더 담기")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 13)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dropfile에 파일 담기")
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                ForEach(model.shelf) { item in
+                                    FileTile(model: model, item: item)
+                                }
+                                Button { model.chooseFiles(pin: false) } label: {
+                                    Image(systemName: "plus").font(.system(size: 16, weight: .light))
+                                        .foregroundStyle(Palette.secondary).frame(width: 42, height: 62)
+                                        .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
+                                }
+                                .buttonStyle(SoftButtonStyle()).help("파일 더 담기")
+                            }
+                            .padding(.horizontal, 13)
+                        }
                     }
                 }
-            }
-            .frame(height: 112)
-            .animation(.easeOut(duration: 0.18), value: model.dragging)
-
-            HStack(spacing: 4) {
-                Circle().fill(Palette.accent.opacity(0.55)).frame(width: 3, height: 3)
-                Text(model.shelf.isEmpty ? "원본 파일은 그대로 유지돼요" : "\(model.shelf.count)개 보관 중 · 밖으로 끌어서 사용하세요")
-                    .font(.system(size: 9)).foregroundStyle(Palette.tertiary)
-                Spacer()
+                .frame(height: 92)
+                .animation(.easeOut(duration: 0.18), value: model.dragging)
+                .help(model.shelf.isEmpty ? "원본 파일은 그대로 유지돼요" : "\(model.shelf.count)개 보관 중 · 밖으로 끌어서 사용하세요")
             }
         }
     }
@@ -381,54 +378,74 @@ struct FileTile: View {
 struct FocusView: View {
     @ObservedObject var model: YoboModel
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             UtilityHeading(title: "Focus", subtitle: model.focus.completed ? "잘했어요. 잠깐 쉬어가요" : "지금, 한 가지에만")
-                .padding(.bottom, -10)
-            ZStack {
-                Circle().stroke(.white.opacity(0.065), lineWidth: 3)
-                Circle().trim(from: 0, to: model.focusProgress)
-                    .stroke(Palette.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 0.25), value: model.focusProgress)
-                VStack(spacing: 4) {
+            HStack(spacing: 30) {
+                progressRing
+                VStack(alignment: .leading, spacing: 7) {
                     Text(model.timeLabel)
-                        .font(.system(size: 32, weight: .light, design: .rounded)).monospacedDigit()
+                        .font(.system(size: 35, weight: .light, design: .rounded)).monospacedDigit()
                         .contentTransition(.numericText(countsDown: true))
                     Text(model.focus.running ? "집중하고 있어요" : model.focus.completed ? "COMPLETE" : "나만의 작은 몰입")
-                        .font(.system(size: 9, weight: .medium)).foregroundStyle(Palette.secondary)
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.secondary)
+                }
+                Spacer(minLength: 12)
+                VStack(spacing: 13) {
+                    presets
+                    controls
                 }
             }
-            .frame(width: 125, height: 125)
-            HStack(spacing: 6) {
-                ForEach([15, 25, 50], id: \.self) { minutes in
-                    Button { model.resetFocus(minutes: minutes) } label: {
-                        Text("\(minutes)분").font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(Int(model.focus.duration) == minutes * 60 ? Palette.accent : Palette.secondary)
-                            .frame(width: 44, height: 24)
-                            .background(.white.opacity(Int(model.focus.duration) == minutes * 60 ? 0.07 : 0.025), in: Capsule())
-                    }
-                    .buttonStyle(SoftButtonStyle())
-                }
-            }
-            HStack(spacing: 8) {
-                Button { model.resetFocus() } label: {
-                    Image(systemName: "arrow.counterclockwise").font(.system(size: 11)).frame(width: 30, height: 29)
-                        .foregroundStyle(Palette.secondary)
-                }
-                .buttonStyle(SoftButtonStyle()).help("타이머 초기화")
-                Button { model.toggleFocus() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: model.focus.running ? "pause.fill" : "play.fill").font(.system(size: 9))
-                        Text(model.focus.running ? "잠시 멈춤" : model.focus.completed ? "다시 시작" : "집중 시작")
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.black.opacity(0.85)).frame(width: 116, height: 29)
-                    .background(Palette.accent, in: Capsule())
+            .padding(.horizontal, 14)
+            .frame(height: 92)
+        }
+    }
+
+    private var progressRing: some View {
+        ZStack {
+            Circle().stroke(.white.opacity(0.065), lineWidth: 3)
+            Circle().trim(from: 0, to: model.focusProgress)
+                .stroke(Palette.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.25), value: model.focusProgress)
+            Image(systemName: model.focus.completed ? "checkmark" : "timer")
+                .font(.system(size: 25, weight: .ultraLight))
+                .foregroundStyle(Palette.accent)
+        }
+        .frame(width: 78, height: 78)
+    }
+
+    private var presets: some View {
+        HStack(spacing: 6) {
+            ForEach([15, 25, 50], id: \.self) { minutes in
+                Button { model.resetFocus(minutes: minutes) } label: {
+                    Text("\(minutes)분").font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Int(model.focus.duration) == minutes * 60 ? Palette.accent : Palette.secondary)
+                        .frame(width: 44, height: 24)
+                        .background(.white.opacity(Int(model.focus.duration) == minutes * 60 ? 0.07 : 0.025), in: Capsule())
                 }
                 .buttonStyle(SoftButtonStyle())
-                .accessibilityIdentifier("focus.toggle")
-                Color.clear.frame(width: 30, height: 29)
             }
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 8) {
+            Button { model.resetFocus() } label: {
+                Image(systemName: "arrow.counterclockwise").font(.system(size: 11)).frame(width: 30, height: 29)
+                    .foregroundStyle(Palette.secondary)
+            }
+            .buttonStyle(SoftButtonStyle()).help("타이머 초기화")
+            Button { model.toggleFocus() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: model.focus.running ? "pause.fill" : "play.fill").font(.system(size: 9))
+                    Text(model.focus.running ? "잠시 멈춤" : model.focus.completed ? "다시 시작" : "집중 시작")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(Color.black.opacity(0.85)).frame(width: 116, height: 29)
+                .background(Palette.accent, in: Capsule())
+            }
+            .buttonStyle(SoftButtonStyle())
+            .accessibilityIdentifier("focus.toggle")
         }
     }
 }
@@ -438,7 +455,6 @@ struct NotesView: View {
     var body: some View {
         VStack(spacing: 10) {
             UtilityHeading(title: "Quick Note", subtitle: "스쳐가는 생각을 붙잡아요")
-                .padding(.bottom, -5)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.035))
                 if model.note.isEmpty {
@@ -449,7 +465,7 @@ struct NotesView: View {
                 }
                 NoteEditor(text: $model.note).padding(5)
             }
-            .frame(height: 132)
+            .frame(height: 92)
         }
     }
 }
@@ -457,52 +473,23 @@ struct NotesView: View {
 struct SettingsView: View {
     @ObservedObject var model: YoboModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
+        VStack(alignment: .leading, spacing: 12) {
             UtilityHeading(title: "Settings", subtitle: "손에 맞게, 자연스럽게")
                 .padding(.bottom, -6)
-            HStack(spacing: 10) {
-                Image(systemName: "keyboard").font(.system(size: 17, weight: .light))
-                    .frame(width: 51, height: 43)
-                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Command 두 번으로 부르기").font(.system(size: 11, weight: .medium))
-                    Text(model.trusted ? "어떤 앱에서든 사용할 수 있어요" : "전역 호출을 위해 손쉬운 사용 권한이 필요해요")
-                        .font(.system(size: 9)).foregroundStyle(Palette.secondary)
+            HStack(alignment: .top, spacing: 22) {
+                VStack(alignment: .leading, spacing: 13) {
+                    keyboardAccess
+                    Toggle("움직임 줄이기", isOn: $model.reduceMotion)
+                        .toggleStyle(.switch).controlSize(.mini).font(.system(size: 10))
                 }
-                Spacer(minLength: 0)
-                if model.trusted {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.accent).font(.system(size: 15))
-                } else {
-                    Button("설정") { model.requestKeyboardPermission() }
-                        .font(.system(size: 10, weight: .medium)).buttonStyle(.plain)
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(Palette.accent.opacity(0.14), in: Capsule())
-                        .foregroundStyle(Palette.accent)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                Rectangle().fill(.white.opacity(0.06)).frame(width: 1, height: 94)
+                VStack(spacing: 14) {
+                    motionSpeed
+                    tapInterval
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            Divider().overlay(.white.opacity(0.03))
-            VStack(spacing: 8) {
-                HStack {
-                    Text("펼쳐지는 속도")
-                    Spacer()
-                    Text(model.speed < 0.9 ? "여유롭게" : model.speed > 1.1 ? "빠르게" : "자연스럽게").foregroundStyle(Palette.secondary)
-                }
-                Slider(value: $model.speed, in: 0.7...1.4)
-                    .controlSize(.mini).accessibilityLabel("애니메이션 속도")
-            }
-            .font(.system(size: 10))
-            VStack(spacing: 7) {
-                HStack {
-                    Text("두 번 누르는 간격")
-                    Spacer()
-                    Text(String(format: "%.2f초", model.doubleTapInterval)).monospacedDigit().foregroundStyle(Palette.secondary)
-                }
-                Slider(value: $model.doubleTapInterval, in: 0.22...0.55)
-                    .controlSize(.mini).accessibilityLabel("호출 키 입력 간격")
-            }
-            .font(.system(size: 10))
-            Toggle("움직임 줄이기", isOn: $model.reduceMotion)
-                .toggleStyle(.switch).controlSize(.mini).font(.system(size: 10))
             HStack {
                 Text("YOBO").tracking(2)
                 Text("0.1.0").foregroundStyle(Palette.tertiary)
@@ -511,5 +498,55 @@ struct SettingsView: View {
             }
             .font(.system(size: 9)).foregroundStyle(Palette.secondary)
         }
+    }
+
+    private var keyboardAccess: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "keyboard").font(.system(size: 17, weight: .light))
+                .frame(width: 36, height: 36)
+                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Command 두 번으로 부르기").font(.system(size: 11, weight: .medium))
+                Text(model.trusted ? "어떤 앱에서든 사용할 수 있어요" : "전역 호출을 위해 손쉬운 사용 권한이 필요해요")
+                    .font(.system(size: 9)).foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !model.trusted {
+                    Button("권한 설정 열기") { model.requestKeyboardPermission() }
+                        .font(.system(size: 9, weight: .medium)).buttonStyle(.plain)
+                        .foregroundStyle(Palette.accent)
+                        .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 0)
+            if model.trusted {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.accent).font(.system(size: 15))
+            }
+        }
+    }
+
+    private var motionSpeed: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text("펼쳐지는 속도")
+                Spacer()
+                Text(model.speed < 0.9 ? "여유롭게" : model.speed > 1.1 ? "빠르게" : "자연스럽게").foregroundStyle(Palette.secondary)
+            }
+            Slider(value: $model.speed, in: 0.7...1.4)
+                .controlSize(.mini).accessibilityLabel("애니메이션 속도")
+        }
+        .font(.system(size: 10))
+    }
+
+    private var tapInterval: some View {
+        VStack(spacing: 7) {
+            HStack {
+                Text("두 번 누르는 간격")
+                Spacer()
+                Text(String(format: "%.2f초", model.doubleTapInterval)).monospacedDigit().foregroundStyle(Palette.secondary)
+            }
+            Slider(value: $model.doubleTapInterval, in: 0.22...0.55)
+                .controlSize(.mini).accessibilityLabel("호출 키 입력 간격")
+        }
+        .font(.system(size: 10))
     }
 }

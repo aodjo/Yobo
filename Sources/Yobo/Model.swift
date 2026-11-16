@@ -33,10 +33,10 @@ enum Utility: String, CaseIterable {
     }
     var height: CGFloat {
         switch self {
-        case .dropfile: return 320
-        case .focus: return 344
-        case .notes: return 280
-        case .settings: return 368
+        case .dropfile: return 232
+        case .focus: return 228
+        case .notes: return 228
+        case .settings: return 264
         }
     }
 }
@@ -118,7 +118,7 @@ final class YoboModel: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var accessedURLs: [URL] = []
 
-    var expandedSize: CGSize { CGSize(width: 432, height: selected.height) }
+    var expandedSize: CGSize { CGSize(width: 600, height: selected.height) }
     var secondsLeft: Int { Int(ceil(focus.secondsLeft(at: now))) }
     var timeLabel: String { String(format: "%02d:%02d", secondsLeft / 60, secondsLeft % 60) }
     var focusProgress: Double { 1 - focus.secondsLeft(at: now) / focus.duration }

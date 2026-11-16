@@ -133,7 +133,7 @@ struct IslandView: View {
     private var expandedContent: some View {
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
-                header
+                if model.selected != .home { header }
                 ZStack(alignment: .top) {
                     utilityBody
                         .id(model.selected)
@@ -179,6 +179,13 @@ struct IslandView: View {
 
     @ViewBuilder private var utilityBody: some View {
         switch model.selected {
+        case .home:
+            YoboMark()
+                .scaleEffect(3)
+                .frame(maxWidth: .infinity)
+                .frame(height: Utility.home.height)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Yobo 홈")
         case .dropfile: DropfileView(model: model)
         case .focus: FocusView(model: model)
         case .notes: NotesView(model: model)

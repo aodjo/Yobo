@@ -69,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /**
      * Constructs the island, restores local state, and installs passive input monitors.
      *
-     * The first launch opens Dropfile so the app is immediately discoverable.
+     * The first launch opens Home so the app is immediately discoverable.
      * Subsequent launches retain the last utility and remain compact.
      *
      * @param {Notification} notification - AppKit's application launch notification.

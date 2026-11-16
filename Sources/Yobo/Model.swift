@@ -5,10 +5,11 @@ import ApplicationServices
 import YoboCore
 
 enum Utility: String, CaseIterable {
-    case dropfile, focus, notes, settings
+    case home, dropfile, focus, notes, settings
 
     var symbol: String {
         switch self {
+        case .home: return "house"
         case .dropfile: return "tray.and.arrow.down"
         case .focus: return "timer"
         case .notes: return "note.text"
@@ -17,6 +18,7 @@ enum Utility: String, CaseIterable {
     }
     var title: String {
         switch self {
+        case .home: return "Home"
         case .dropfile: return "Dropfile"
         case .focus: return "Focus"
         case .notes: return "Quick Note"
@@ -25,6 +27,7 @@ enum Utility: String, CaseIterable {
     }
     var height: CGFloat {
         switch self {
+        case .home: return 172
         case .dropfile: return 176
         case .focus: return 172
         case .notes: return 172
@@ -133,7 +136,7 @@ final class YoboModel: ObservableObject {
      */
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .dropfile
+        selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home
         note = defaults.string(forKey: "quickNote") ?? ""
         speed = defaults.object(forKey: "motionSpeed") as? Double ?? 1
         doubleTapInterval = defaults.object(forKey: "doubleTapInterval") as? Double ?? 0.32

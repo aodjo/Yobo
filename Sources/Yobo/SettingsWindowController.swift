@@ -14,19 +14,20 @@ final class SettingsWindowController: NSWindowController {
      * let settings = SettingsWindowController(model: model)
      */
     init(model: YoboModel) {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 210),
-                              styleMask: [.titled, .closable, .miniaturizable],
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 540),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.title = "Yobo 설정"
         window.identifier = NSUserInterfaceItemIdentifier("yobo.settings")
         window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.minSize = NSSize(width: 760, height: 500)
+        window.backgroundColor = NSColor(red: 0.105, green: 0.105, blue: 0.115, alpha: 1)
         window.appearance = NSAppearance(named: .darkAqua)
-        window.contentView = NSHostingView(rootView: SettingsView(model: model)
-            .padding(24)
-            .frame(width: 560, height: 210)
-            .background(Palette.background)
-            .environment(\.colorScheme, .dark)
-            .tint(Palette.accent))
+        let hosting = NSHostingView(rootView: SettingsView(model: model).ignoresSafeArea())
+        hosting.sizingOptions = []
+        window.contentView = hosting
         window.center()
         window.setFrameAutosaveName("Yobo.Settings")
         super.init(window: window)

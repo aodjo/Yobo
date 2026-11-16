@@ -51,7 +51,6 @@ struct YoboMark: View {
 
 struct IslandView: View {
     @ObservedObject var model: YoboModel
-    @Namespace private var selection
     @State private var contentVisible = false
 
     var body: some View {
@@ -189,34 +188,7 @@ struct IslandView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 4) {
-            ForEach(Utility.allCases, id: \.self) { utility in
-                if utility == .settings {
-                    Rectangle().fill(.white.opacity(0.10)).frame(width: 1, height: 13).padding(.horizontal, 4)
-                }
-                Button { model.select(utility) } label: {
-                    Image(systemName: utility.symbol)
-                        .font(.system(size: 15, weight: .regular))
-                        .foregroundStyle(model.selected == utility ? Palette.accent : Palette.secondary)
-                        .frame(width: 36, height: 30)
-                        .background {
-                            if model.selected == utility {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(.white.opacity(0.075))
-                                    .matchedGeometryEffect(id: "selectedUtility", in: selection)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(SoftButtonStyle())
-                .help(utility.title)
-                .accessibilityLabel(utility.title)
-                .accessibilityAddTraits(model.selected == utility ? .isSelected : [])
-                .accessibilityIdentifier("utility.\(utility.rawValue)")
-            }
-        }
-        .padding(4)
-        .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+        UtilitySwitcher(model: model)
     }
 }
 

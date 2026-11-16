@@ -146,7 +146,6 @@ struct IslandView: View {
             }
             .frame(maxHeight: .infinity, alignment: .top)
             footer
-                .padding(.bottom, 15)
                 .frame(maxHeight: .infinity, alignment: .bottom)
         }
         .frame(width: model.expandedSize.width, alignment: .top)

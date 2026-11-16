@@ -98,13 +98,17 @@ final class PersistenceTests: XCTestCase {
             }
             let top: CGFloat = 1200
             model.selected = .settings
-            let canvasHeight = model.expandedSize.height + 24
+            let canvasHeight = model.expandedSize.height + YoboModel.navigationRevealHeight + 24
             let fixedFrame = NSRect(x: 200, y: top - canvasHeight, width: model.expandedSize.width + 24, height: canvasHeight)
             panel.setFrame(fixedFrame, display: false)
             var width = Spring(317)
             var height = Spring(35)
             for frame in 0..<200 {
-                if frame == 0 { width.target = model.expandedSize.width; height.target = model.expandedSize.height }
+                if frame == 0 {
+                    model.navigationRevealed = true
+                    width.target = model.expandedSize.width
+                    height.target = model.expandedSize.height
+                }
                 if frame == 15 { width.target = 317; height.target = 35 }
                 width.step(dt: 1 / 120)
                 height.step(dt: 1 / 120)

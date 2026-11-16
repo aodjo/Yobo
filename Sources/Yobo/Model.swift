@@ -25,10 +25,10 @@ enum Utility: String, CaseIterable {
     }
     var height: CGFloat {
         switch self {
-        case .dropfile: return 204
-        case .focus: return 200
-        case .notes: return 200
-        case .settings: return 236
+        case .dropfile: return 176
+        case .focus: return 172
+        case .notes: return 172
+        case .settings: return 208
         }
     }
 }
@@ -76,7 +76,9 @@ struct FileReference: Identifiable, Codable {
 
 @MainActor
 final class YoboModel: ObservableObject {
+    static let navigationRevealHeight: CGFloat = 32 /** Additional bottom space revealed for the horizontal utility icons. */
     @Published var expanded = false
+    @Published var navigationRevealed = false
     @Published var hovered = false
     @Published var selected: Utility {
         didSet { defaults.set(selected.rawValue, forKey: "selectedUtility") }
@@ -110,7 +112,9 @@ final class YoboModel: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var accessedURLs: [URL] = []
 
-    var expandedSize: CGSize { CGSize(width: 600, height: selected.height) }
+    var expandedSize: CGSize {
+        CGSize(width: 600, height: selected.height + (navigationRevealed ? Self.navigationRevealHeight : 0))
+    }
     var secondsLeft: Int { Int(ceil(focus.secondsLeft(at: now))) }
     var timeLabel: String { String(format: "%02d:%02d", secondsLeft / 60, secondsLeft % 60) }
     var focusProgress: Double { 1 - focus.secondsLeft(at: now) / focus.duration }

@@ -3,130 +3,95 @@ import SwiftUI
 
 struct UtilitySwitcher: View {
     @ObservedObject var model: YoboModel
-    @State private var menuPresented: Bool
     @State private var hoveredUtility: Utility?
     @State private var dismissal: Task<Void, Never>?
-
-    /**
-     * Creates an icon-only switcher with a hover-revealed utility list.
-     *
-     * A fixed transparent layout reserves room above the icon for hit testing;
-     * opening the list never resizes the island or moves the anchor icon.
-     *
-     * @param {YoboModel} model - The current utility and motion preferences.
-     * @param {Bool} [menuPresented=false] - The initial presentation state for previews.
-     * @example
-     * UtilitySwitcher(model: model)
-     */
-    init(model: YoboModel, menuPresented: Bool = false) {
-        self.model = model
-        _menuPresented = State(initialValue: menuPresented)
-    }
 
     private var reducedMotion: Bool {
         model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
     var body: some View {
-        VStack(spacing: 6) {
-            if menuPresented {
-                menu
-                    .transition(.opacity.combined(with: .scale(scale: reducedMotion ? 1 : 0.96, anchor: .bottom)))
-                    .onHover { inside in
-                        if inside { presentMenu() } else { scheduleDismissal() }
+        ZStack(alignment: .bottom) {
+            Color.clear
+            HStack(spacing: 10) {
+                ForEach(Utility.allCases, id: \.self) { utility in
+                    Button { model.select(utility) } label: {
+                        Image(systemName: utility.symbol)
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundStyle(model.selected == utility ? Palette.accent : Palette.secondary)
+                            .scaleEffect(!reducedMotion && hoveredUtility == utility ? 1.08 : 1)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(SoftButtonStyle())
+                    .onHover { inside in hoveredUtility = inside ? utility : nil }
+                    .help(utility.title)
+                    .accessibilityLabel(utility.title)
+                    .accessibilityAddTraits(model.selected == utility ? .isSelected : [])
+                    .accessibilityIdentifier("utility.\(utility.rawValue)")
+                }
             }
-            Button {
-                if menuPresented { dismissMenu() } else { presentMenu() }
-            } label: {
-                Image(systemName: model.selected.symbol)
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(Palette.accent.opacity(menuPresented ? 1 : 0.8))
-                    .contentTransition(.opacity)
-                    .frame(width: 28, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { inside in
-                if inside { presentMenu() } else { scheduleDismissal() }
-            }
-            .accessibilityLabel("기능 선택 · \(model.selected.title)")
-            .accessibilityValue(menuPresented ? "펼쳐짐" : "접힘")
-            .accessibilityIdentifier("utility.switcher")
+            .padding(.bottom, 12)
+            .opacity(model.navigationRevealed ? 1 : 0)
+            .offset(y: !reducedMotion && !model.navigationRevealed ? 6 : 0)
+            .animation(.easeOut(duration: reducedMotion ? 0.06 : 0.18)
+                .delay(model.navigationRevealed && !reducedMotion ? 0.06 : 0), value: model.navigationRevealed)
+            .animation(.easeOut(duration: 0.12), value: hoveredUtility)
+            .allowsHitTesting(model.navigationRevealed)
+            .accessibilityHidden(!model.navigationRevealed)
         }
-        .frame(width: 136, height: 142, alignment: .bottom)
+        .frame(maxWidth: .infinity)
+        .frame(height: 32 + (model.navigationRevealed ? YoboModel.navigationRevealHeight : 0))
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { revealNavigation() } else { scheduleDismissal() }
+        }
         .onChange(of: model.expanded) { _, expanded in
-            if !expanded { dismissMenu() }
+            if !expanded { hideNavigation() }
         }
         .onChange(of: model.dragging) { _, dragging in
-            if dragging { dismissMenu() }
+            if dragging { hideNavigation() }
         }
         .onDisappear { dismissal?.cancel() }
     }
 
-    private var menu: some View {
-        VStack(spacing: 2) {
-            ForEach(Utility.allCases, id: \.self) { utility in
-                Button {
-                    model.select(utility)
-                    dismissMenu()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: utility.symbol).frame(width: 16)
-                        Text(utility.title)
-                        Spacer(minLength: 0)
-                        if model.selected == utility {
-                            Image(systemName: "checkmark").font(.system(size: 9, weight: .medium))
-                        }
-                    }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(model.selected == utility ? Palette.accent : .white.opacity(0.75))
-                    .padding(.horizontal, 8).frame(height: 24)
-                    .background(.white.opacity(hoveredUtility == utility ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 6))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(SoftButtonStyle())
-                .onHover { inside in hoveredUtility = inside ? utility : nil }
-                .accessibilityLabel(utility.title)
-                .accessibilityAddTraits(model.selected == utility ? .isSelected : [])
-                .accessibilityIdentifier("utility.\(utility.rawValue)")
-            }
-        }
-        .padding(5)
-        .background(Color(red: 0.09, green: 0.09, blue: 0.105), in: RoundedRectangle(cornerRadius: 11))
-    }
-
     /**
-     * Reveals the list and cancels a pending exit while the pointer enters it.
+     * Expands the island's bottom region and reveals the horizontal utility icons.
      *
-     * @returns {Void} No value; closed islands and file drags do not open navigation.
+     * The native panel spring owns the size change. Only icon opacity and offset
+     * use SwiftUI animation, preserving the island's fixed top attachment.
+     *
+     * @returns {Void} No value; closed islands and file drags do not reveal navigation.
      * @example
-     * presentMenu()
+     * revealNavigation()
      */
-    private func presentMenu() {
+    private func revealNavigation() {
         dismissal?.cancel()
-        guard model.expanded, !model.dragging else { return }
-        withAnimation(.easeOut(duration: reducedMotion ? 0.06 : 0.16)) { menuPresented = true }
+        guard model.expanded, !model.dragging, !model.navigationRevealed else { return }
+        model.navigationRevealed = true
+        model.onResize?()
     }
 
     /**
-     * Hides the menu after selection, collapse, or a completed hover exit.
+     * Hides utility icons and restores the compact height of the expanded panel.
      *
-     * @returns {Void} No value; the selected utility remains available on the icon.
+     * @returns {Void} No value; the selected utility and its contents remain active.
      * @example
-     * dismissMenu()
+     * hideNavigation()
      */
-    private func dismissMenu() {
+    private func hideNavigation() {
         dismissal?.cancel()
         hoveredUtility = nil
-        withAnimation(.easeOut(duration: reducedMotion ? 0.06 : 0.12)) { menuPresented = false }
+        guard model.navigationRevealed else { return }
+        model.navigationRevealed = false
+        model.onResize?()
     }
 
     /**
-     * Bridges the small pointer-travel gap between the icon and the utility list.
+     * Delays concealment briefly so small pointer movements do not flicker the footer.
      *
-     * Entering either surface cancels this delay, avoiding flicker or a menu that
-     * disappears before the pointer can reach an item.
+     * Reentering the bottom region cancels this task and reverses any active spring
+     * continuously, without replacing the window or introducing a separate popup.
      *
      * @returns {Void} No value.
      * @example
@@ -137,7 +102,7 @@ struct UtilitySwitcher: View {
         dismissal = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled else { return }
-            dismissMenu()
+            hideNavigation()
         }
     }
 }

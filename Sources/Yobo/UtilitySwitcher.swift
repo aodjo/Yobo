@@ -30,6 +30,17 @@ struct UtilitySwitcher: View {
                     .accessibilityAddTraits(model.selected == utility ? .isSelected : [])
                     .accessibilityIdentifier("utility.\(utility.rawValue)")
                 }
+                Button { model.onOpenSettings?() } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(Palette.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SoftButtonStyle())
+                .help("설정")
+                .accessibilityLabel("설정")
+                .accessibilityIdentifier("settings.open")
             }
             .padding(.bottom, 12)
             .opacity(model.navigationRevealed ? 1 : 0)

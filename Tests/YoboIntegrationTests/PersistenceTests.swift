@@ -97,7 +97,7 @@ final class PersistenceTests: XCTestCase {
                 defaults.removePersistentDomain(forName: suite)
             }
             let top: CGFloat = 1200
-            model.selected = .settings
+            model.selected = .dropfile
             let canvasHeight = model.expandedSize.height + YoboModel.navigationRevealHeight + 24
             let fixedFrame = NSRect(x: 200, y: top - canvasHeight, width: model.expandedSize.width + 24, height: canvasHeight)
             panel.setFrame(fixedFrame, display: false)

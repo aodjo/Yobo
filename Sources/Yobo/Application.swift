@@ -53,6 +53,7 @@ final class IslandPanel: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = YoboModel()
     private var panel: IslandPanel!
+    private var settingsController: SettingsWindowController?
     private var screen: NSScreen?
     private var previousApp: NSRunningApplication?
     private var monitors: [Any] = []
@@ -90,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.expand(activate: false)
         }
         model.onResize = { [weak self] in self?.retarget() }
+        model.onOpenSettings = { [weak self] in self?.openSettings() }
         model.onSuspendCollapse = { [weak self] suspended in self?.suspendCollapse = suspended }
         configureScreen()
         panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -174,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * A borderless accessory panel does not automatically become key when macOS
      * activates its application. Opening it here enables normal keyboard input
      * after an external launch or accessibility-driven activation.
+     * A visible settings window takes precedence so its controls retain focus.
      *
      * @param {Notification} notification - The application activation notification.
      * @returns {Void} No value.
@@ -181,6 +184,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * NSApp.activate(ignoringOtherApps: true)
      */
     func applicationDidBecomeActive(_ notification: Notification) {
+        if let settings = settingsController?.window, settings.isVisible,
+           settings.isKeyWindow || !model.expanded {
+            settings.makeKeyAndOrderFront(nil)
+            return
+        }
         guard panel != nil else { return }
         if !model.expanded { expand() }
         panel.makeKeyAndOrderFront(nil)
@@ -406,6 +414,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * handle(event, local: true)
      */
     private func handle(_ event: NSEvent, local: Bool) {
+        if local, let settings = settingsController?.window, event.window === settings {
+            switch event.type {
+            case .flagsChanged: break
+            case .keyDown:
+                detector.keyPressed()
+                if event.keyCode == 53 { settings.performClose(nil) }
+                return
+            default:
+                outsideClick.reset()
+                return
+            }
+        }
         switch event.type {
         case .mouseMoved, .rightMouseDragged:
             updatePointerTracking()
@@ -477,12 +497,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /**
-     * Opens the settings utility from the native application menu.
+     * Opens the shared settings window from navigation or the application menu.
+     *
+     * Repeated requests focus the existing window without switching or resizing
+     * the island. Settings clicks do not participate in outside-click dismissal.
      *
      * @returns {Void} No value.
      * @example
      * openSettings()
      */
-    @objc private func openSettings() { model.select(.settings); expand() }
+    @objc private func openSettings() {
+        outsideClick.reset()
+        if settingsController == nil { settingsController = SettingsWindowController(model: model) }
+        settingsController?.present()
+    }
 
 }

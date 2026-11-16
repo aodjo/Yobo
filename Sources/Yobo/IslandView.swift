@@ -189,7 +189,6 @@ struct IslandView: View {
         case .dropfile: DropfileView(model: model)
         case .focus: FocusView(model: model)
         case .notes: NotesView(model: model)
-        case .settings: SettingsView(model: model)
         }
     }
 

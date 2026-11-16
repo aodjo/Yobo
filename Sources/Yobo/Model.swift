@@ -5,7 +5,7 @@ import ApplicationServices
 import YoboCore
 
 enum Utility: String, CaseIterable {
-    case home, dropfile, focus, notes, settings
+    case home, dropfile, focus, notes
 
     var symbol: String {
         switch self {
@@ -13,7 +13,6 @@ enum Utility: String, CaseIterable {
         case .dropfile: return "tray.and.arrow.down"
         case .focus: return "timer"
         case .notes: return "note.text"
-        case .settings: return "slider.horizontal.3"
         }
     }
     var title: String {
@@ -22,7 +21,6 @@ enum Utility: String, CaseIterable {
         case .dropfile: return "Dropfile"
         case .focus: return "Focus"
         case .notes: return "Quick Note"
-        case .settings: return "Settings"
         }
     }
     var height: CGFloat {
@@ -31,7 +29,6 @@ enum Utility: String, CaseIterable {
         case .dropfile: return 176
         case .focus: return 172
         case .notes: return 172
-        case .settings: return 208
         }
     }
 }
@@ -109,6 +106,7 @@ final class YoboModel: ObservableObject {
     var onToggle: (() -> Void)?
     var onRevealForDrop: (() -> Void)?
     var onResize: (() -> Void)?
+    var onOpenSettings: (() -> Void)?
     var onSuspendCollapse: ((Bool) -> Void)?
     private let defaults: UserDefaults
     private var timer: Timer?

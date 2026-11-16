@@ -170,6 +170,10 @@ struct IslandView: View {
             YoboMark(small: true)
             Text("yobo").font(.system(size: 12, weight: .semibold, design: .rounded)).tracking(0.7)
             Spacer()
+            Text(model.selected.title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.8))
+                .contentTransition(.opacity)
             Button { model.onToggle?() } label: {
                 Image(systemName: "minus").font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Palette.secondary).frame(width: 23, height: 23)
@@ -241,28 +245,14 @@ struct SoftButtonStyle: ButtonStyle {
     }
 }
 
-struct UtilityHeading: View {
-    let title: String
-    let subtitle: String
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(size: 15, weight: .semibold))
-            Spacer()
-            Text(subtitle).font(.system(size: 10)).foregroundStyle(Palette.secondary)
-        }
-        .padding(.bottom, 8)
-    }
-}
-
 struct DropfileView: View {
     @ObservedObject var model: YoboModel
 
     var body: some View {
         VStack(spacing: 10) {
-            UtilityHeading(title: "Dropfile", subtitle: "파일이 잠시 머무는 곳")
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("PINNED").font(.system(size: 8, weight: .semibold)).tracking(1.5).foregroundStyle(Palette.tertiary)
+                    Text("고정 폴더").font(.system(size: 9, weight: .medium)).foregroundStyle(Palette.tertiary)
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(model.pinned) { item in
@@ -311,12 +301,8 @@ struct DropfileView: View {
                                 Image(systemName: "tray.and.arrow.down")
                                     .font(.system(size: 24, weight: .ultraLight)).foregroundStyle(Palette.accent.opacity(0.8))
                                     .offset(y: model.dragging ? 3 : 0)
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(model.dragging ? "여기에 놓아주세요" : "파일을 잠시 놓아두세요")
-                                        .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                                    Text("끌어서 담고, 필요할 때 꺼내 쓰세요")
-                                        .font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                                }
+                                Text(model.dragging ? "파일 놓기" : "파일을 끌어놓거나 클릭")
+                                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Rectangle())
@@ -342,7 +328,7 @@ struct DropfileView: View {
                 }
                 .frame(height: 92)
                 .animation(.easeOut(duration: 0.18), value: model.dragging)
-                .help(model.shelf.isEmpty ? "원본 파일은 그대로 유지돼요" : "\(model.shelf.count)개 보관 중 · 밖으로 끌어서 사용하세요")
+                .help("파일 \(model.shelf.count)개 · 원본 유지")
             }
         }
     }
@@ -379,15 +365,15 @@ struct FocusView: View {
     @ObservedObject var model: YoboModel
     var body: some View {
         VStack(spacing: 10) {
-            UtilityHeading(title: "Focus", subtitle: model.focus.completed ? "잘했어요. 잠깐 쉬어가요" : "지금, 한 가지에만")
             HStack(spacing: 30) {
                 progressRing
                 VStack(alignment: .leading, spacing: 7) {
                     Text(model.timeLabel)
                         .font(.system(size: 35, weight: .light, design: .rounded)).monospacedDigit()
                         .contentTransition(.numericText(countsDown: true))
-                    Text(model.focus.running ? "집중하고 있어요" : model.focus.completed ? "COMPLETE" : "나만의 작은 몰입")
-                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.secondary)
+                    if model.focus.completed {
+                        Text("완료").font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.secondary)
+                    }
                 }
                 Spacer(minLength: 12)
                 VStack(spacing: 13) {
@@ -438,7 +424,7 @@ struct FocusView: View {
             Button { model.toggleFocus() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: model.focus.running ? "pause.fill" : "play.fill").font(.system(size: 9))
-                    Text(model.focus.running ? "잠시 멈춤" : model.focus.completed ? "다시 시작" : "집중 시작")
+                    Text(model.focus.running ? "일시 정지" : model.focus.completed ? "다시 시작" : "시작")
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .foregroundStyle(Color.black.opacity(0.85)).frame(width: 116, height: 29)
@@ -454,11 +440,10 @@ struct NotesView: View {
     @ObservedObject var model: YoboModel
     var body: some View {
         VStack(spacing: 10) {
-            UtilityHeading(title: "Quick Note", subtitle: "스쳐가는 생각을 붙잡아요")
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.035))
                 if model.note.isEmpty {
-                    Text("잊기 전에, 여기에 적어두세요.")
+                    Text("메모 입력")
                         .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
                         .padding(.horizontal, 13).padding(.top, 13)
                         .allowsHitTesting(false)
@@ -474,8 +459,6 @@ struct SettingsView: View {
     @ObservedObject var model: YoboModel
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            UtilityHeading(title: "Settings", subtitle: "손에 맞게, 자연스럽게")
-                .padding(.bottom, -6)
             HStack(alignment: .top, spacing: 22) {
                 VStack(alignment: .leading, spacing: 13) {
                     keyboardAccess
@@ -491,8 +474,6 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             HStack {
-                Text("YOBO").tracking(2)
-                Text("0.1.0").foregroundStyle(Palette.tertiary)
                 Spacer()
                 Button("종료") { NSApp.terminate(nil) }.buttonStyle(.plain)
             }
@@ -506,11 +487,10 @@ struct SettingsView: View {
                 .frame(width: 36, height: 36)
                 .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
             VStack(alignment: .leading, spacing: 4) {
-                Text("Command 두 번으로 부르기").font(.system(size: 11, weight: .medium))
-                Text(model.trusted ? "어떤 앱에서든 사용할 수 있어요" : "전역 호출을 위해 손쉬운 사용 권한이 필요해요")
-                    .font(.system(size: 9)).foregroundStyle(Palette.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("Command 두 번").font(.system(size: 11, weight: .medium))
                 if !model.trusted {
+                    Text("손쉬운 사용 권한 필요")
+                        .font(.system(size: 9)).foregroundStyle(Palette.secondary)
                     Button("권한 설정 열기") { model.requestKeyboardPermission() }
                         .font(.system(size: 9, weight: .medium)).buttonStyle(.plain)
                         .foregroundStyle(Palette.accent)
@@ -527,9 +507,9 @@ struct SettingsView: View {
     private var motionSpeed: some View {
         VStack(spacing: 8) {
             HStack {
-                Text("펼쳐지는 속도")
+                Text("애니메이션 속도")
                 Spacer()
-                Text(model.speed < 0.9 ? "여유롭게" : model.speed > 1.1 ? "빠르게" : "자연스럽게").foregroundStyle(Palette.secondary)
+                Text(String(format: "%.1f×", model.speed)).monospacedDigit().foregroundStyle(Palette.secondary)
             }
             Slider(value: $model.speed, in: 0.7...1.4)
                 .controlSize(.mini).accessibilityLabel("애니메이션 속도")

@@ -23,20 +23,12 @@ enum Utility: String, CaseIterable {
         case .settings: return "Settings"
         }
     }
-    var subtitle: String {
-        switch self {
-        case .dropfile: return "파일이 잠시 머무는 곳"
-        case .focus: return "지금, 한 가지에만"
-        case .notes: return "스쳐가는 생각을 붙잡아요"
-        case .settings: return "손에 맞게, 자연스럽게"
-        }
-    }
     var height: CGFloat {
         switch self {
-        case .dropfile: return 232
-        case .focus: return 228
-        case .notes: return 228
-        case .settings: return 264
+        case .dropfile: return 204
+        case .focus: return 200
+        case .notes: return 200
+        case .settings: return 236
         }
     }
 }
@@ -195,7 +187,7 @@ final class YoboModel: ObservableObject {
         if focus.running && focus.secondsLeft(at: current) <= 0 && focus.tick(at: current) {
             NSSound(named: "Glass")?.play()
             saveFocus()
-            showToast("집중 시간 완료. 잠깐 쉬어가요.")
+            showToast("타이머 완료")
         }
     }
 
@@ -267,7 +259,7 @@ final class YoboModel: ObservableObject {
         picker.canChooseFiles = !pin
         picker.allowsMultipleSelection = true
         picker.prompt = pin ? "폴더 고정" : "담기"
-        picker.message = pin ? "자주 쓰는 폴더를 Yobo에 고정하세요." : "원본은 그대로 두고 Yobo에 잠시 담아둡니다."
+        picker.message = pin ? "고정할 폴더 선택" : "추가할 파일 선택"
         if picker.runModal() == .OK { add(picker.urls, pin: pin) }
     }
 
@@ -300,7 +292,7 @@ final class YoboModel: ObservableObject {
         }
         saveFiles()
         if failed > 0 { showToast("\(failed)개 항목을 담을 수 없어요. 접근 권한을 확인해 주세요.") }
-        else if added > 0 { showToast(pin ? "폴더를 고정했어요" : "\(added)개 담았어요 · 원본은 그대로") }
+        else if added > 0 { showToast(pin ? "폴더 고정됨" : "파일 \(added)개 추가됨") }
     }
 
     /**

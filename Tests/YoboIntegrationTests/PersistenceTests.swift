@@ -28,10 +28,10 @@ final class PersistenceTests: XCTestCase {
                 defaults.removePersistentDomain(forName: suite)
             }
             for (notch, size) in [
-                (CGFloat(0), CGSize(width: 160, height: 34)),
-                (CGFloat(0), CGSize(width: 230, height: 70)),
-                (CGFloat(185), CGSize(width: 317, height: 35)),
-                (CGFloat(185), CGSize(width: 380, height: 160))
+                (CGFloat(0), CGSize(width: 112, height: 28)),
+                (CGFloat(0), CGSize(width: 118, height: 28)),
+                (CGFloat(185), CGSize(width: 241, height: 32)),
+                (CGFloat(185), CGSize(width: 247, height: 32))
             ] {
                 model.notchWidth = notch
                 model.compactSize = size
@@ -41,7 +41,7 @@ final class PersistenceTests: XCTestCase {
                 let bitmap = NSBitmapImageRep(cgImage: image)
                 var logoPixels = 0
                 for y in 8..<Int(size.height * 2 - 8) {
-                    for x in 30..<130 {
+                    for x in 4..<Int((notch > 0 ? 28 : 70) * 2) {
                         if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
                            color.alphaComponent > 0.6 && min(color.redComponent, color.greenComponent, color.blueComponent) > 0.6 {
                             logoPixels += 1

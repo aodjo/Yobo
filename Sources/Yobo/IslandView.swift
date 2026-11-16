@@ -98,31 +98,31 @@ struct IslandView: View {
 
     private var compactContent: some View {
         Button { model.onToggle?() } label: {
-            HStack(spacing: 10) {
-                HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                HStack(spacing: 8) {
                     YoboMark(small: true)
                     if model.notchWidth == 0 {
                         Text("yobo").font(.system(size: 11, weight: .semibold, design: .rounded)).tracking(0.6)
                     }
                 }
-                .frame(minWidth: 22, minHeight: model.compactSize.height)
+                .frame(width: model.notchWidth > 0 ? 28 : nil, height: model.compactSize.height)
                 if model.notchWidth > 0 {
-                    Spacer(minLength: model.notchWidth + 4)
+                    Spacer(minLength: model.notchWidth)
                 } else {
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 8)
                 }
                 Group {
                     if model.focus.running || model.focus.completed {
                         Text(model.focus.completed ? "✓" : model.timeLabel)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .font(.system(size: 9, weight: .medium, design: .monospaced))
                             .foregroundStyle(Palette.accent).fixedSize()
                     } else {
                         Circle().fill(Palette.accent.opacity(model.hovered ? 0.8 : 0.4)).frame(width: 4, height: 4)
                     }
                 }
-                .frame(minWidth: 22, minHeight: model.compactSize.height)
+                .frame(width: model.notchWidth > 0 ? 28 : nil, height: model.compactSize.height)
             }
-            .padding(.horizontal, 25)
+            .padding(.horizontal, model.notchWidth > 0 ? 0 : 14)
             .frame(height: model.compactSize.height)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .contentShape(IslandShape())

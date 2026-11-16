@@ -1,0 +1,406 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import ApplicationServices
+import YoboCore
+
+enum Utility: String, CaseIterable {
+    case dropfile, focus, notes, settings
+
+    var symbol: String {
+        switch self {
+        case .dropfile: return "tray.and.arrow.down"
+        case .focus: return "timer"
+        case .notes: return "note.text"
+        case .settings: return "slider.horizontal.3"
+        }
+    }
+    var title: String {
+        switch self {
+        case .dropfile: return "Dropfile"
+        case .focus: return "Focus"
+        case .notes: return "Quick Note"
+        case .settings: return "Settings"
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .dropfile: return "파일이 잠시 머무는 곳"
+        case .focus: return "지금, 한 가지에만"
+        case .notes: return "스쳐가는 생각을 붙잡아요"
+        case .settings: return "손에 맞게, 자연스럽게"
+        }
+    }
+    var height: CGFloat {
+        switch self {
+        case .dropfile: return 320
+        case .focus: return 344
+        case .notes: return 280
+        case .settings: return 368
+        }
+    }
+}
+
+struct FileReference: Identifiable, Codable {
+    let id: UUID
+    let bookmark: Data
+    let path: String
+
+    /**
+     * Creates a durable reference without copying or moving the original item.
+     *
+     * Security-scoped bookmarks are preferred; ordinary bookmarks support locations
+     * that do not allow a security scope in this non-sandboxed developer build.
+     *
+     * @param {URL} url - The existing file or directory to reference.
+     * @throws {Error} A bookmark could not be created.
+     * @example
+     * let item = try FileReference(url: URL(fileURLWithPath: "/tmp/report.pdf"))
+     */
+    init(url: URL) throws {
+        id = UUID()
+        path = url.path
+        bookmark = try (try? url.bookmarkData(options: .withSecurityScope))
+            ?? url.bookmarkData(options: .minimalBookmark)
+    }
+
+    /**
+     * Resolves the bookmark to the item's current location.
+     *
+     * If the original volume is unavailable, the original path is returned so the
+     * caller can report a missing file instead of silently dropping the reference.
+     *
+     * @returns {URL} The resolved URL or the original location.
+     * @example
+     * let location = item.resolve()
+     */
+    func resolve() -> URL {
+        var stale = false
+        return (try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI], bookmarkDataIsStale: &stale))
+            ?? (try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], bookmarkDataIsStale: &stale))
+            ?? URL(fileURLWithPath: path)
+    }
+}
+
+@MainActor
+final class YoboModel: ObservableObject {
+    @Published var expanded = false
+    @Published var hovered = false
+    @Published var selected: Utility {
+        didSet { defaults.set(selected.rawValue, forKey: "selectedUtility") }
+    }
+    @Published var pinned: [FileReference] = []
+    @Published var shelf: [FileReference] = []
+    @Published var note: String {
+        didSet { defaults.set(note, forKey: "quickNote") }
+    }
+    @Published var focus: FocusClock
+    @Published var now = Date()
+    @Published var trusted = AXIsProcessTrusted()
+    @Published var toast: String?
+    @Published var dragging = false
+    @Published var speed: Double {
+        didSet { defaults.set(speed, forKey: "motionSpeed") }
+    }
+    @Published var doubleTapInterval: Double {
+        didSet { defaults.set(doubleTapInterval, forKey: "doubleTapInterval") }
+    }
+    @Published var reduceMotion: Bool {
+        didSet { defaults.set(reduceMotion, forKey: "reduceMotion") }
+    }
+    var notchWidth: CGFloat = 0
+    var compactSize = CGSize(width: 160, height: 34)
+    var onToggle: (() -> Void)?
+    var onResize: (() -> Void)?
+    var onSuspendCollapse: ((Bool) -> Void)?
+    private let defaults: UserDefaults
+    private var timer: Timer?
+    private var toastTask: Task<Void, Never>?
+    private var accessedURLs: [URL] = []
+
+    var expandedSize: CGSize { CGSize(width: 432, height: selected.height) }
+    var secondsLeft: Int { Int(ceil(focus.secondsLeft(at: now))) }
+    var timeLabel: String { String(format: "%02d:%02d", secondsLeft / 60, secondsLeft % 60) }
+    var focusProgress: Double { 1 - focus.secondsLeft(at: now) / focus.duration }
+
+    /**
+     * Loads the user's utilities and starts a wall-clock-driven timer.
+     *
+     * Only local preferences and file bookmarks are stored. Timer deadlines remain
+     * accurate after display sleep or an application restart.
+     *
+     * @param {UserDefaults} [defaults=.standard] - The local preferences store.
+     * @example
+     * let model = YoboModel()
+     */
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .dropfile
+        note = defaults.string(forKey: "quickNote") ?? ""
+        speed = defaults.object(forKey: "motionSpeed") as? Double ?? 1
+        doubleTapInterval = defaults.object(forKey: "doubleTapInterval") as? Double ?? 0.32
+        reduceMotion = defaults.bool(forKey: "reduceMotion")
+        focus = defaults.data(forKey: "focusClock").flatMap { try? JSONDecoder().decode(FocusClock.self, from: $0) } ?? FocusClock()
+        pinned = defaults.data(forKey: "pinnedFolders").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
+        shelf = defaults.data(forKey: "shelfFiles").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
+        for reference in pinned + shelf {
+            let url = reference.resolve()
+            if url.startAccessingSecurityScopedResource() { accessedURLs.append(url) }
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.tick() }
+        }
+    }
+
+    /**
+     * Releases file access and the utility timer before application termination.
+     *
+     * @returns {Void} No value.
+     * @example
+     * model.shutdown()
+     */
+    func shutdown() {
+        timer?.invalidate()
+        accessedURLs.forEach { $0.stopAccessingSecurityScopedResource() }
+        saveFiles()
+        saveFocus()
+    }
+
+    /**
+     * Selects a utility while preserving the shared panel and navigation bar.
+     *
+     * @param {Utility} utility - The utility that should become visible.
+     * @returns {Void} No value.
+     * @example
+     * model.select(.notes)
+     */
+    func select(_ utility: Utility) {
+        guard selected != utility else { return }
+        withAnimation(.easeInOut(duration: reduceMotion ? 0.08 : 0.22)) { selected = utility }
+        onResize?()
+    }
+
+    /**
+     * Updates real time, permission status, and one-time timer completion feedback.
+     *
+     * @returns {Void} No value.
+     * @example
+     * model.tick()
+     */
+    private func tick() {
+        let current = Date()
+        if focus.running && Int(ceil(focus.secondsLeft(at: current))) != secondsLeft { now = current }
+        let permission = AXIsProcessTrusted()
+        if permission != trusted { trusted = permission }
+        if focus.running && focus.secondsLeft(at: current) <= 0 && focus.tick(at: current) {
+            NSSound(named: "Glass")?.play()
+            saveFocus()
+            showToast("집중 시간 완료. 잠깐 쉬어가요.")
+        }
+    }
+
+    /**
+     * Starts or pauses the active focus session and persists its deadline.
+     *
+     * @returns {Void} No value.
+     * @example
+     * model.toggleFocus()
+     */
+    func toggleFocus() {
+        now = Date()
+        if focus.running { focus.pause(at: now) } else { focus.start(at: now) }
+        saveFocus()
+    }
+
+    /**
+     * Resets a session, optionally selecting a new duration.
+     *
+     * @param {Int?} [minutes=nil] - A preset duration; nil retains the current preset.
+     * @returns {Void} No value.
+     * @example
+     * model.resetFocus(minutes: 15)
+     */
+    func resetFocus(minutes: Int? = nil) {
+        focus.reset(minutes: minutes)
+        now = Date()
+        saveFocus()
+    }
+
+    /**
+     * Saves the timer state for accurate restoration across launches.
+     *
+     * @returns {Void} No value.
+     * @example
+     * saveFocus()
+     */
+    private func saveFocus() { defaults.set(try? JSONEncoder().encode(focus), forKey: "focusClock") }
+
+    /**
+     * Requests Accessibility access for the global double-Command shortcut.
+     *
+     * The system owns the approval UI; the app never changes the user's permission.
+     * Clicking the island remains available without this permission.
+     *
+     * @returns {Void} No value.
+     * @example
+     * model.requestKeyboardPermission()
+     */
+    func requestKeyboardPermission() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+
+    /**
+     * Opens a native picker for pinned folders or temporary file references.
+     *
+     * @param {Bool} pin - True selects directories to pin; false accepts files and directories.
+     * @returns {Void} No value. Cancelling the picker leaves all items unchanged.
+     * @example
+     * model.chooseFiles(pin: true)
+     */
+    func chooseFiles(pin: Bool) {
+        onSuspendCollapse?(true)
+        defer { onSuspendCollapse?(false) }
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = true
+        picker.canChooseFiles = !pin
+        picker.allowsMultipleSelection = true
+        picker.prompt = pin ? "폴더 고정" : "담기"
+        picker.message = pin ? "자주 쓰는 폴더를 Yobo에 고정하세요." : "원본은 그대로 두고 Yobo에 잠시 담아둡니다."
+        if picker.runModal() == .OK { add(picker.urls, pin: pin) }
+    }
+
+    /**
+     * Adds unique local references to Dropfile without modifying their originals.
+     *
+     * @param {URL[]} urls - Local file URLs from a picker or drag operation.
+     * @param {Bool} [pin=false] - Whether the references should be pinned directories.
+     * @returns {Void} No value. Invalid or missing items are reported in the panel.
+     * @example
+     * model.add([URL(fileURLWithPath: "/tmp")], pin: true)
+     */
+    func add(_ urls: [URL], pin: Bool = false) {
+        var added = 0
+        var failed = 0
+        for url in urls where url.isFileURL {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !pin || isDirectory.boolValue else {
+                failed += 1
+                continue
+            }
+            let existing = pin ? pinned : shelf
+            guard !existing.contains(where: { $0.resolve().standardizedFileURL == url.standardizedFileURL }) else { continue }
+            do {
+                let item = try FileReference(url: url)
+                if url.startAccessingSecurityScopedResource() { accessedURLs.append(url) }
+                if pin { pinned.append(item) } else { shelf.append(item) }
+                added += 1
+            } catch { failed += 1 }
+        }
+        saveFiles()
+        if failed > 0 { showToast("\(failed)개 항목을 담을 수 없어요. 접근 권한을 확인해 주세요.") }
+        else if added > 0 { showToast(pin ? "폴더를 고정했어요" : "\(added)개 담았어요 · 원본은 그대로") }
+    }
+
+    /**
+     * Reads file URL drag providers and adds their references on the main actor.
+     *
+     * Provider callbacks can arrive in any order. Each item is deduplicated by its
+     * resolved location, including items dropped repeatedly from Finder.
+     *
+     * @param {NSItemProvider[]} providers - Providers advertising file URLs.
+     * @returns {Bool} Whether at least one provider was accepted for loading.
+     * @example
+     * let accepted = model.acceptDrop(providers)
+     */
+    func acceptDrop(_ providers: [NSItemProvider]) -> Bool {
+        let matching = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        for provider in matching {
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { [weak self] item, _ in
+                let url: URL?
+                if let data = item as? Data { url = URL(dataRepresentation: data, relativeTo: nil) }
+                else if let value = item as? URL { url = value }
+                else if let value = item as? String { url = URL(string: value) }
+                else { url = nil }
+                Task { @MainActor [weak self] in
+                    if let url { self?.add([url]) }
+                    else { self?.showToast("파일을 읽을 수 없어요. 다시 놓아주세요.") }
+                }
+            }
+        }
+        return !matching.isEmpty
+    }
+
+    /**
+     * Removes a Dropfile reference while leaving the original item untouched.
+     *
+     * @param {FileReference} item - The reference to remove.
+     * @param {Bool} pin - Whether the reference belongs to pinned folders.
+     * @returns {Void} No value.
+     * @example
+     * model.remove(item, pin: false)
+     */
+    func remove(_ item: FileReference, pin: Bool) {
+        if pin { pinned.removeAll { $0.id == item.id } }
+        else { shelf.removeAll { $0.id == item.id } }
+        saveFiles()
+    }
+
+    /**
+     * Opens a referenced file or directory with its default macOS application.
+     *
+     * @param {FileReference} item - The file reference to open.
+     * @returns {Void} No value. Missing files produce an inline message.
+     * @example
+     * model.open(item)
+     */
+    func open(_ item: FileReference) {
+        let url = item.resolve()
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            showToast("파일을 찾을 수 없어요. 이동하거나 삭제되었을 수 있어요.")
+            return
+        }
+        if !NSWorkspace.shared.open(url) { showToast("이 항목을 열 수 없어요.") }
+    }
+
+    /**
+     * Reveals a referenced item in Finder.
+     *
+     * @param {FileReference} item - The reference to reveal.
+     * @returns {Void} No value.
+     * @example
+     * model.reveal(item)
+     */
+    func reveal(_ item: FileReference) { NSWorkspace.shared.activateFileViewerSelecting([item.resolve()]) }
+
+    /**
+     * Persists the two Dropfile collections as bookmarks in local preferences.
+     *
+     * @returns {Void} No value.
+     * @example
+     * saveFiles()
+     */
+    private func saveFiles() {
+        defaults.set(try? JSONEncoder().encode(pinned), forKey: "pinnedFolders")
+        defaults.set(try? JSONEncoder().encode(shelf), forKey: "shelfFiles")
+    }
+
+    /**
+     * Presents transient, non-modal feedback and replaces any previous dismissal.
+     *
+     * @param {String} message - The short user-facing message.
+     * @returns {Void} No value.
+     * @example
+     * model.showToast("저장했어요")
+     */
+    func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.16)) { toast = message }
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            withAnimation { self?.toast = nil }
+        }
+    }
+}

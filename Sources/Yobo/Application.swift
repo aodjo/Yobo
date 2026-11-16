@@ -1,0 +1,412 @@
+import AppKit
+import SwiftUI
+import YoboCore
+
+@main
+enum Yobo {
+    /**
+     * Starts the native utility application and its top-anchored panel.
+     *
+     * @returns {Void} Runs until the user quits Yobo.
+     * @example
+     * open build/Yobo.app
+     */
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+final class IslandPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    /**
+     * Allows the borderless panel to reach the physical display edge above the menu bar.
+     *
+     * AppKit's default visible-frame constraint can leave a gap under the menu bar.
+     * Yobo computes its own display-relative frame, including the physical notch.
+     *
+     * @param {NSRect} frameRect - The requested top-attached window frame.
+     * @param {NSScreen?} screen - The display proposed by AppKit.
+     * @returns {NSRect} The unmodified frame with no menu-bar inset.
+     * @example
+     * panel.setFrame(topAttachedFrame, display: true)
+     */
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    /**
+     * Routes Escape to the island's collapse action instead of closing its window.
+     *
+     * @param {Any?} sender - The responder issuing the cancel command.
+     * @returns {Void} No value.
+     * @example
+     * panel.cancelOperation(nil)
+     */
+    override func cancelOperation(_ sender: Any?) { (NSApp.delegate as? AppDelegate)?.collapse() }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let model = YoboModel()
+    private var panel: IslandPanel!
+    private var screen: NSScreen?
+    private var previousApp: NSRunningApplication?
+    private var monitors: [Any] = []
+    private var observers: [NSObjectProtocol] = []
+    private var springTimer: Timer?
+    private var lastFrameTime = ProcessInfo.processInfo.systemUptime
+    private var width = Spring(160)
+    private var height = Spring(34)
+    private var detector = CommandDoubleTap()
+    private var suspendCollapse = false
+    private var isFirstLaunch = false
+
+    /**
+     * Constructs the island, restores local state, and installs passive input monitors.
+     *
+     * The first launch opens Dropfile so the app is immediately discoverable.
+     * Subsequent launches retain the last utility and remain compact.
+     *
+     * @param {Notification} notification - AppKit's application launch notification.
+     * @returns {Void} No value.
+     * @example
+     * NSApplication.shared.delegate = AppDelegate()
+     */
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "dev.aodjo.Yobo")
+            .filter({ $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }).isEmpty else {
+            NSApp.terminate(nil)
+            return
+        }
+        isFirstLaunch = !UserDefaults.standard.bool(forKey: "hasLaunched")
+        model.onToggle = { [weak self] in self?.toggle() }
+        model.onResize = { [weak self] in self?.retarget() }
+        model.onSuspendCollapse = { [weak self] suspended in self?.suspendCollapse = suspended }
+        configureScreen()
+        panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.title = "Yobo"
+        panel.identifier = NSUserInterfaceItemIdentifier("yobo.island")
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.contentView = IslandSurface(model: model)
+        width = Spring(model.compactSize.width)
+        height = Spring(model.compactSize.height)
+        applyFrame()
+        panel.orderFrontRegardless()
+        installMenu()
+        installMonitors()
+        let displayObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.configureScreen()
+                self?.retarget()
+            }
+        }
+        observers.append(displayObserver)
+        let wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.detector.reset()
+                self?.configureScreen()
+                self?.retarget()
+            }
+        }
+        observers.append(wakeObserver)
+        UserDefaults.standard.set(true, forKey: "hasLaunched")
+        if isFirstLaunch || CommandLine.arguments.contains("--expanded") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.expand() }
+        }
+    }
+
+    /**
+     * Cleans up event observers, active file scopes, and persisted utility state.
+     *
+     * @param {Notification} notification - AppKit's termination notification.
+     * @returns {Void} No value.
+     * @example
+     * NSApp.terminate(nil)
+     */
+    func applicationWillTerminate(_ notification: Notification) {
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        observers.forEach {
+            NotificationCenter.default.removeObserver($0)
+            NSWorkspace.shared.notificationCenter.removeObserver($0)
+        }
+        springTimer?.invalidate()
+        model.shutdown()
+    }
+
+    /**
+     * Reopens the existing island when the application is launched again.
+     *
+     * @param {NSApplication} sender - The running application.
+     * @param {Bool} flag - Whether AppKit considers a window visible.
+     * @returns {Bool} False because Yobo handles reopening itself.
+     * @example
+     * open build/Yobo.app
+     */
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        expand()
+        return false
+    }
+
+    /**
+     * Gives explicit application activation a visible, keyboard-ready destination.
+     *
+     * A borderless accessory panel does not automatically become key when macOS
+     * activates its application. Opening it here enables normal keyboard input
+     * after an external launch or accessibility-driven activation.
+     *
+     * @param {Notification} notification - The application activation notification.
+     * @returns {Void} No value.
+     * @example
+     * NSApp.activate(ignoringOtherApps: true)
+     */
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard panel != nil else { return }
+        if !model.expanded { expand() }
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    /**
+     * Computes the panel's physical notch clearance and display attachment point.
+     *
+     * The main display is retained while it exists, preventing the panel from
+     * unexpectedly jumping between monitors when application focus changes.
+     *
+     * @returns {Void} No value.
+     * @example
+     * configureScreen()
+     */
+    private func configureScreen() {
+        if let current = screen, let retained = NSScreen.screens.first(where: { $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 == current.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 }) {
+            screen = retained
+        } else { screen = NSScreen.main ?? NSScreen.screens.first }
+        guard let screen else { return }
+        let inset = screen.safeAreaInsets.top
+        let notch = max(0, screen.frame.width - (screen.auxiliaryTopLeftArea?.width ?? screen.frame.width) - (screen.auxiliaryTopRightArea?.width ?? 0))
+        model.notchWidth = inset > 0 ? notch : 0
+        model.compactSize = CGSize(width: inset > 0 ? max(224, notch + 132) : 160, height: inset > 0 ? inset + 3 : 34)
+    }
+
+    /**
+     * Toggles the panel without replacing its view or losing utility state.
+     *
+     * @returns {Void} No value.
+     * @example
+     * toggle()
+     */
+    @objc private func toggle() { model.expanded ? collapse() : expand() }
+
+    /**
+     * Expands the island and explicitly grants it keyboard focus.
+     *
+     * The previously active app is remembered so collapse can restore its focus.
+     * Repeated calls while open preserve that original application reference.
+     *
+     * @returns {Void} No value.
+     * @example
+     * expand()
+     */
+    private func expand() {
+        guard !model.expanded else { return }
+        if let frontmost = NSWorkspace.shared.frontmostApplication,
+           frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = frontmost }
+        model.expanded = true
+        model.hovered = false
+        retarget()
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    /**
+     * Collapses the panel while retaining every utility's contents and active timer.
+     *
+     * @returns {Void} No value. The previous app receives focus if Yobo still owns it.
+     * @example
+     * collapse()
+     */
+    func collapse() {
+        guard model.expanded, !suspendCollapse else { return }
+        let shouldRestore = NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        model.expanded = false
+        model.hovered = false
+        panel.resignKey()
+        retarget()
+        if shouldRestore { previousApp?.activate(options: []) }
+    }
+
+    /**
+     * Retargets the existing spring so rapid toggles remain position-continuous.
+     *
+     * System and app motion-reduction preferences bypass spatial animation.
+     *
+     * @returns {Void} No value.
+     * @example
+     * retarget()
+     */
+    private func retarget() {
+        let target = model.expanded ? model.expandedSize : CGSize(width: model.compactSize.width + (model.hovered ? 10 : 0), height: model.compactSize.height + (model.hovered ? 2 : 0))
+        width.target = target.width
+        height.target = target.height
+        guard panel != nil else { return }
+        if model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            width = Spring(target.width)
+            height = Spring(target.height)
+            springTimer?.invalidate()
+            springTimer = nil
+            applyFrame()
+            return
+        }
+        guard springTimer == nil else { return }
+        lastFrameTime = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.animateFrame() }
+        }
+        springTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    /**
+     * Advances both panel dimensions using the elapsed monotonic frame time.
+     *
+     * The timer stops entirely after settling and restarts on the next interaction.
+     *
+     * @returns {Void} No value.
+     * @example
+     * animateFrame()
+     */
+    private func animateFrame() {
+        let time = ProcessInfo.processInfo.systemUptime
+        let dt = time - lastFrameTime
+        lastFrameTime = time
+        width.step(dt: dt, speed: model.speed)
+        height.step(dt: dt, speed: model.speed)
+        applyFrame()
+        if width.settled && height.settled {
+            springTimer?.invalidate()
+            springTimer = nil
+            panel.invalidateShadow()
+        }
+    }
+
+    /**
+     * Places the panel at the exact display top using the current spring dimensions.
+     *
+     * Resizing the actual window keeps its input region compact and avoids an
+     * invisible full-screen window that would intercept clicks in other apps.
+     *
+     * @returns {Void} No value.
+     * @example
+     * applyFrame()
+     */
+    private func applyFrame() {
+        guard let screen, let panel else { return }
+        let size = CGSize(width: width.value, height: height.value)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        panel.setFrame(NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height), display: false)
+        panel.contentView?.setFrameSize(size)
+        (panel.contentView as? IslandSurface)?.updateGeometry()
+        CATransaction.commit()
+        panel.displayIfNeeded()
+    }
+
+    /**
+     * Installs local and global passive monitors without swallowing Command shortcuts.
+     *
+     * Global keyboard observation depends on the user's Accessibility permission;
+     * mouse interaction remains usable without that permission.
+     *
+     * @returns {Void} No value.
+     * @example
+     * installMonitors()
+     */
+    private func installMonitors() {
+        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown]
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in self?.handle(event, local: false) }) { monitors.append(monitor) }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            self?.handle(event, local: true)
+            return event
+        }) { monitors.append(monitor) }
+    }
+
+    /**
+     * Interprets pure Command taps, Escape, and clicks outside the island.
+     *
+     * @param {NSEvent} event - An observed event that will continue to its normal recipient.
+     * @param {Bool} local - Whether the event belongs to Yobo's application.
+     * @returns {Void} No value.
+     * @example
+     * handle(event, local: true)
+     */
+    private func handle(_ event: NSEvent, local: Bool) {
+        switch event.type {
+        case .flagsChanged:
+            detector.interval = model.doubleTapInterval
+            let others = event.modifierFlags.intersection([.shift, .control, .option, .function])
+            if detector.flagsChanged(command: event.modifierFlags.contains(.command), otherModifiers: !others.isEmpty, time: event.timestamp) { toggle() }
+        case .keyDown:
+            detector.keyPressed()
+            if local && event.keyCode == 53 { collapse() }
+        case .leftMouseDown, .rightMouseDown:
+            detector.keyPressed()
+            if local && event.window === panel { break }
+            if model.expanded && !suspendCollapse && !panel.frame.contains(NSEvent.mouseLocation) { collapse() }
+        default: break
+        }
+    }
+
+    /**
+     * Installs standard editing shortcuts without creating a menu-bar status icon.
+     *
+     * @returns {Void} No value.
+     * @example
+     * installMenu()
+     */
+    private func installMenu() {
+        let menu = NSMenu(title: "Yobo")
+        let applicationItem = NSMenuItem(title: "Yobo", action: nil, keyEquivalent: "")
+        let application = NSMenu(title: "Yobo")
+        let settings = NSMenuItem(title: "설정…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        application.addItem(settings)
+        application.addItem(.separator())
+        application.addItem(NSMenuItem(title: "Yobo 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        applicationItem.submenu = application
+        menu.addItem(applicationItem)
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
+        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(redo)
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editItem.submenu = edit
+        menu.addItem(editItem)
+        NSApp.mainMenu = menu
+    }
+
+    /**
+     * Opens the settings utility from the native application menu.
+     *
+     * @returns {Void} No value.
+     * @example
+     * openSettings()
+     */
+    @objc private func openSettings() { model.select(.settings); expand() }
+
+}

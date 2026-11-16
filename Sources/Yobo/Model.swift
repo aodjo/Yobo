@@ -103,6 +103,7 @@ final class YoboModel: ObservableObject {
     var notchWidth: CGFloat = 0
     var compactSize = CGSize(width: 128, height: 32)
     var onToggle: (() -> Void)?
+    var onRevealForDrop: (() -> Void)?
     var onResize: (() -> Void)?
     var onSuspendCollapse: ((Bool) -> Void)?
     private let defaults: UserDefaults

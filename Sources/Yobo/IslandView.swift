@@ -85,13 +85,13 @@ struct IslandView: View {
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $model.dragging) { providers in
             model.select(.dropfile)
-            if !model.expanded { model.onToggle?() }
+            model.onRevealForDrop?()
             return model.acceptDrop(providers)
         }
         .onChange(of: model.dragging) { _, dragging in
-            if dragging && !model.expanded {
+            if dragging {
                 model.select(.dropfile)
-                model.onToggle?()
+                model.onRevealForDrop?()
             }
         }
     }

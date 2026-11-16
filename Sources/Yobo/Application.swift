@@ -62,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var width = Spring(160)
     private var height = Spring(34)
     private var detector = CommandDoubleTap()
+    private var outsideClick = OutsideClickGesture()
     private var suspendCollapse = false
     private var isFirstLaunch = false
 
@@ -84,6 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         isFirstLaunch = !UserDefaults.standard.bool(forKey: "hasLaunched")
         model.onToggle = { [weak self] in self?.toggle() }
+        model.onRevealForDrop = { [weak self] in
+            self?.outsideClick.drag()
+            self?.expand(activate: false)
+        }
         model.onResize = { [weak self] in self?.retarget() }
         model.onSuspendCollapse = { [weak self] suspended in self?.suspendCollapse = suspended }
         configureScreen()
@@ -212,24 +217,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggle() { model.expanded ? collapse() : expand() }
 
     /**
-     * Expands the island and explicitly grants it keyboard focus.
+     * Expands the island, optionally granting it keyboard focus.
      *
      * The previously active app is remembered so collapse can restore its focus.
      * Repeated calls while open preserve that original application reference.
+     * File-drop reveals retain the source application's focus and drag session.
      *
+     * @param {Bool} [activate=true] - Whether to activate Yobo and take keyboard focus.
      * @returns {Void} No value.
      * @example
      * expand()
      */
-    private func expand() {
+    private func expand(activate: Bool = true) {
         guard !model.expanded else { return }
+        outsideClick.reset()
         if let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = frontmost }
         model.expanded = true
         model.hovered = false
         retarget()
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        if activate {
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+        } else {
+            panel.orderFrontRegardless()
+        }
     }
 
     /**
@@ -241,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      */
     func collapse() {
         guard model.expanded, !suspendCollapse else { return }
+        outsideClick.reset()
         let shouldRestore = NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
         model.expanded = false
         model.hovered = false
@@ -394,8 +407,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      */
     private func handle(_ event: NSEvent, local: Bool) {
         switch event.type {
-        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .leftMouseUp:
+        case .mouseMoved, .rightMouseDragged:
             updatePointerTracking()
+        case .leftMouseDragged:
+            outsideClick.drag()
+            updatePointerTracking()
+        case .leftMouseUp:
+            updatePointerTracking()
+            if let canvas = panel.contentView as? IslandCanvas,
+               outsideClick.end(outside: !canvas.containsIsland(at: NSEvent.mouseLocation)),
+               !suspendCollapse && !model.dragging { collapse() }
         case .flagsChanged:
             detector.interval = model.doubleTapInterval
             let others = event.modifierFlags.intersection([.shift, .control, .option, .function])
@@ -403,7 +424,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .keyDown:
             detector.keyPressed()
             if local && event.keyCode == 53 { collapse() }
-        case .leftMouseDown, .rightMouseDown:
+        case .leftMouseDown:
+            detector.keyPressed()
+            updatePointerTracking()
+            if let canvas = panel.contentView as? IslandCanvas {
+                outsideClick.begin(outside: !canvas.containsIsland(at: NSEvent.mouseLocation),
+                                   enabled: model.expanded && !suspendCollapse && !model.dragging)
+            }
+        case .rightMouseDown:
+            outsideClick.reset()
             detector.keyPressed()
             updatePointerTracking()
             if model.expanded && !suspendCollapse,

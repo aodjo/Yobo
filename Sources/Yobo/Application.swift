@@ -443,7 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if detector.flagsChanged(command: event.modifierFlags.contains(.command), otherModifiers: !others.isEmpty, time: event.timestamp) { toggle() }
         case .keyDown:
             detector.keyPressed()
-            if local && event.keyCode == 53 { collapse() }
+            if local && event.keyCode == 53 && !(panel.firstResponder is AIComposerTextView) { collapse() }
         case .leftMouseDown:
             detector.keyPressed()
             updatePointerTracking()
@@ -482,8 +482,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(applicationItem)
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
         let edit = NSMenu(title: "Edit")
-        edit.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
-        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        edit.addItem(NSMenuItem(title: "Undo", action: #selector(AIComposerTextView.undo(_:)), keyEquivalent: "z"))
+        let redo = NSMenuItem(title: "Redo", action: #selector(AIComposerTextView.redo(_:)), keyEquivalent: "z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(redo)
         edit.addItem(.separator())

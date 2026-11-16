@@ -169,6 +169,19 @@ struct IslandView: View {
                 .frame(width: model.expandedSize.width, alignment: .top)
             }
             .frame(maxHeight: .infinity, alignment: .top)
+            AIComposerEditor(text: $model.aiDraft,
+                             presented: model.selected == .home && model.composing,
+                             wantsFocus: model.expanded && model.selected != .notes,
+                             onBegin: model.beginComposing,
+                             onDismiss: {
+                                 if model.selected == .home && model.composing { model.endComposing() }
+                                 else { model.onToggle?() }
+                             })
+                .frame(height: 78)
+                .padding(.horizontal, 27)
+                .padding(.top, 50)
+                .allowsHitTesting(model.expanded && model.selected == .home && model.composing)
+                .accessibilityHidden(!model.expanded || model.selected != .home || !model.composing)
             footer
                 .frame(maxHeight: .infinity, alignment: .bottom)
         }
@@ -203,13 +216,7 @@ struct IslandView: View {
 
     @ViewBuilder private var utilityBody: some View {
         switch model.selected {
-        case .home:
-            YoboMark()
-                .scaleEffect(3)
-                .frame(maxWidth: .infinity)
-                .frame(height: Utility.home.height)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Yobo 홈")
+        case .home: AIComposerHome(model: model)
         case .dropfile: DropfileView(model: model)
         case .focus: FocusView(model: model)
         case .notes: NotesView(model: model)

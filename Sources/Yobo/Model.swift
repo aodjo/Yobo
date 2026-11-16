@@ -87,6 +87,10 @@ final class YoboModel: ObservableObject {
     @Published var note: String {
         didSet { defaults.set(note, forKey: "quickNote") }
     }
+    @Published var aiDraft: String {
+        didSet { defaults.set(aiDraft, forKey: "aiDraft") }
+    }
+    @Published var composing = false
     @Published var focus: FocusClock
     @Published var now = Date()
     @Published var trusted = AXIsProcessTrusted()
@@ -136,10 +140,12 @@ final class YoboModel: ObservableObject {
         self.defaults = defaults
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home
         note = defaults.string(forKey: "quickNote") ?? ""
+        aiDraft = defaults.string(forKey: "aiDraft") ?? ""
         speed = defaults.object(forKey: "motionSpeed") as? Double ?? 1
         doubleTapInterval = defaults.object(forKey: "doubleTapInterval") as? Double ?? 0.32
         reduceMotion = defaults.bool(forKey: "reduceMotion")
         focus = defaults.data(forKey: "focusClock").flatMap { try? JSONDecoder().decode(FocusClock.self, from: $0) } ?? FocusClock()
+        composing = !aiDraft.isEmpty
         let saved = defaults.data(forKey: "dropfileItems").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) }
         let oldFolders = defaults.data(forKey: "pinnedFolders").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
         let oldFiles = defaults.data(forKey: "shelfFiles").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
@@ -183,6 +189,36 @@ final class YoboModel: ObservableObject {
         guard selected != utility else { return }
         withAnimation(.easeInOut(duration: reduceMotion ? 0.08 : 0.22)) { selected = utility }
         onResize?()
+    }
+
+    /**
+     * Reveals the AI draft when the island receives native text input.
+     *
+     * The editor stays mounted while utilities change, preserving the first input
+     * event and any marked text owned by a Korean or other system input method.
+     *
+     * @returns {Void} No value; the existing draft and note are preserved.
+     * @example
+     * model.beginComposing()
+     */
+    func beginComposing() {
+        select(.home)
+        guard !composing else { return }
+        withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) { composing = true }
+    }
+
+    /**
+     * Returns to the eyes-only home without discarding the AI draft.
+     *
+     * Further native typing resumes the retained draft. Empty drafts remain in
+     * editing mode until explicitly dismissed, avoiding flicker during composition.
+     *
+     * @returns {Void} No value; no message is sent or note content changed.
+     * @example
+     * model.endComposing()
+     */
+    func endComposing() {
+        withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) { composing = false }
     }
 
     /**

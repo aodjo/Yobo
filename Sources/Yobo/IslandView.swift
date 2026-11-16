@@ -69,7 +69,7 @@ struct IslandView: View {
                 }
                 .overlay(alignment: .top) {
                     compactContent
-                        .frame(width: geometry.size.width, alignment: .top)
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
                         .opacity(model.expanded ? 0 : 1)
                         .animation(.easeOut(duration: 0.10), value: model.expanded)
                         .allowsHitTesting(!model.expanded)
@@ -97,8 +97,8 @@ struct IslandView: View {
     }
 
     private var compactContent: some View {
-        HStack(spacing: 10) {
-            Button { model.onToggle?() } label: {
+        Button { model.onToggle?() } label: {
+            HStack(spacing: 10) {
                 HStack(spacing: 10) {
                     YoboMark(small: true)
                     if model.notchWidth == 0 {
@@ -106,16 +106,11 @@ struct IslandView: View {
                     }
                 }
                 .frame(minWidth: 22, minHeight: model.compactSize.height)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Yobo 열기")
-            if model.notchWidth > 0 {
-                Spacer(minLength: model.notchWidth + 4)
-            } else {
-                Spacer(minLength: 0)
-            }
-            Button { model.onToggle?() } label: {
+                if model.notchWidth > 0 {
+                    Spacer(minLength: model.notchWidth + 4)
+                } else {
+                    Spacer(minLength: 0)
+                }
                 Group {
                     if model.focus.running || model.focus.completed {
                         Text(model.focus.completed ? "✓" : model.timeLabel)
@@ -126,13 +121,14 @@ struct IslandView: View {
                     }
                 }
                 .frame(minWidth: 22, minHeight: model.compactSize.height)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Yobo 상태 열기")
+            .padding(.horizontal, 25)
+            .frame(height: model.compactSize.height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .contentShape(IslandShape())
         }
-        .padding(.horizontal, 25)
-        .frame(height: model.compactSize.height)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Yobo 열기")
     }
 
     private var expandedContent: some View {

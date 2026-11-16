@@ -157,22 +157,22 @@ final class PersistenceTests: XCTestCase {
             let first = YoboModel(defaults: defaults)
             first.note = "재실행 후에도 남아 있는 메모"
             first.select(.notes)
-            first.add([directory], pin: true)
+            first.add([directory])
             first.add([file, file])
-            XCTAssertEqual(first.pinned.count, 1)
-            XCTAssertEqual(first.shelf.count, 1)
+            XCTAssertEqual(first.items.count, 2)
             first.shutdown()
 
             let restored = YoboModel(defaults: defaults)
             defer { restored.shutdown() }
             XCTAssertEqual(restored.note, first.note)
             XCTAssertEqual(restored.selected, .notes)
-            XCTAssertEqual(restored.pinned.count, 1)
-            XCTAssertEqual(restored.shelf.count, 1)
-            let item = try XCTUnwrap(restored.shelf.first)
+            XCTAssertEqual(restored.items.count, 2)
+            let item = try XCTUnwrap(restored.items.last)
             XCTAssertEqual(item.resolve().standardizedFileURL, file.standardizedFileURL)
-            restored.remove(item, pin: false)
-            XCTAssertTrue(restored.shelf.isEmpty)
+            restored.remove(item)
+            XCTAssertEqual(restored.items.count, 1)
+            restored.remove(try XCTUnwrap(restored.items.first))
+            XCTAssertTrue(restored.items.isEmpty)
             XCTAssertEqual(try Data(contentsOf: file), contents)
             XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
         }
@@ -194,8 +194,57 @@ final class PersistenceTests: XCTestCase {
             let model = YoboModel(defaults: defaults)
             defer { model.shutdown() }
             model.add([URL(fileURLWithPath: "/tmp/yobo-missing-\(UUID().uuidString)")])
-            XCTAssertTrue(model.shelf.isEmpty)
+            XCTAssertTrue(model.items.isEmpty)
             XCTAssertNotNil(model.toast)
+        }
+    }
+
+    /**
+     * Verifies lossless migration from separate folder and file collections.
+     *
+     * Duplicate locations must merge while retaining their original references.
+     * Persisting an empty collection must prevent legacy entries from reappearing.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports migration or resurrection failures.
+     * @throws {Error} Temporary files, bookmarks, or encoded legacy data cannot be created.
+     * @example
+     * swift test --filter testLegacyDropfileMigration
+     */
+    func testLegacyDropfileMigration() async throws {
+        try await MainActor.run {
+            let suite = "dev.aodjo.Yobo.tests.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer {
+                defaults.removePersistentDomain(forName: suite)
+                try? FileManager.default.removeItem(at: directory)
+            }
+            let file = directory.appendingPathComponent("기존 파일.txt")
+            let contents = Data("Existing contents".utf8)
+            try contents.write(to: file)
+            let folderReference = try FileReference(url: directory)
+            let duplicateFolder = try FileReference(url: directory)
+            let fileReference = try FileReference(url: file)
+            defaults.set(try JSONEncoder().encode([folderReference]), forKey: "pinnedFolders")
+            defaults.set(try JSONEncoder().encode([duplicateFolder, fileReference]), forKey: "shelfFiles")
+
+            let migrated = YoboModel(defaults: defaults)
+            XCTAssertEqual(migrated.items.map(\.id), [folderReference.id, fileReference.id])
+            XCTAssertNotNil(defaults.data(forKey: "dropfileItems"))
+            migrated.shutdown()
+
+            let restored = YoboModel(defaults: defaults)
+            XCTAssertEqual(restored.items.map(\.id), [folderReference.id, fileReference.id])
+            for item in restored.items { restored.remove(item) }
+            restored.shutdown()
+
+            let cleared = YoboModel(defaults: defaults)
+            defer { cleared.shutdown() }
+            XCTAssertTrue(cleared.items.isEmpty)
+            XCTAssertEqual(try Data(contentsOf: file), contents)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
         }
     }
 }

@@ -241,88 +241,48 @@ struct DropfileView: View {
     @ObservedObject var model: YoboModel
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("고정 폴더").font(.system(size: 9, weight: .medium)).foregroundStyle(Palette.tertiary)
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(model.pinned) { item in
-                                Button { model.open(item) } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "folder.fill").foregroundStyle(Palette.accent.opacity(0.8))
-                                        Text(item.resolve().lastPathComponent).lineLimit(1)
-                                    }
-                                    .font(.system(size: 10, weight: .medium))
-                                    .padding(.horizontal, 9).frame(maxWidth: .infinity, alignment: .leading).frame(height: 28)
-                                    .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
-                                }
-                                .buttonStyle(SoftButtonStyle())
-                                .help(item.resolve().path)
-                                .contextMenu {
-                                    Button("Finder에서 보기") { model.reveal(item) }
-                                    Button("고정 해제") { model.remove(item, pin: true) }
-                                }
-                            }
-                            Button { model.chooseFiles(pin: true) } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "plus")
-                                    if model.pinned.isEmpty { Text("폴더 고정") }
-                                }
-                                .font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                                .padding(.horizontal, 9).frame(maxWidth: .infinity, alignment: .leading).frame(height: 28)
-                                .background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 7))
-                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(.white.opacity(0.09), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                            }
-                            .buttonStyle(SoftButtonStyle())
-                            .help("자주 쓰는 폴더 고정")
-                            .accessibilityLabel("폴더 고정")
-                        }
+        ZStack {
+            RoundedRectangle(cornerRadius: 15)
+                .fill(model.dragging ? Palette.accent.opacity(0.10) : .white.opacity(0.025))
+            RoundedRectangle(cornerRadius: 15)
+                .stroke(model.dragging ? Palette.accent.opacity(0.7) : .white.opacity(0.11), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            if model.items.isEmpty {
+                Button { model.chooseFiles() } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "tray.and.arrow.down")
+                            .font(.system(size: 24, weight: .ultraLight))
+                            .foregroundStyle(Palette.accent.opacity(0.8))
+                            .offset(y: model.dragging ? 3 : 0)
+                        Text(model.dragging ? "여기에 놓기" : "파일·폴더를 끌어놓거나 클릭")
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
                 }
-                .frame(width: 134, height: 92)
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: 15)
-                        .fill(model.dragging ? Palette.accent.opacity(0.10) : .white.opacity(0.025))
-                    RoundedRectangle(cornerRadius: 15)
-                        .stroke(model.dragging ? Palette.accent.opacity(0.7) : .white.opacity(0.11), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    if model.shelf.isEmpty {
-                        Button { model.chooseFiles(pin: false) } label: {
-                            HStack(spacing: 14) {
-                                Image(systemName: "tray.and.arrow.down")
-                                    .font(.system(size: 24, weight: .ultraLight)).foregroundStyle(Palette.accent.opacity(0.8))
-                                    .offset(y: model.dragging ? 3 : 0)
-                                Text(model.dragging ? "파일 놓기" : "파일을 끌어놓거나 클릭")
-                                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel("파일·폴더 고정")
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(model.items) { item in
+                            FileTile(model: model, item: item)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Dropfile에 파일 담기")
-                    } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) {
-                                ForEach(model.shelf) { item in
-                                    FileTile(model: model, item: item)
-                                }
-                                Button { model.chooseFiles(pin: false) } label: {
-                                    Image(systemName: "plus").font(.system(size: 16, weight: .light))
-                                        .foregroundStyle(Palette.secondary).frame(width: 42, height: 62)
-                                        .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
-                                }
-                                .buttonStyle(SoftButtonStyle()).help("파일 더 담기")
-                            }
-                            .padding(.horizontal, 13)
+                        Button { model.chooseFiles() } label: {
+                            Image(systemName: "plus").font(.system(size: 16, weight: .light))
+                                .foregroundStyle(Palette.secondary).frame(width: 42, height: 62)
+                                .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
                         }
+                        .buttonStyle(SoftButtonStyle())
+                        .help("파일·폴더 추가")
+                        .accessibilityLabel("파일·폴더 추가")
                     }
+                    .padding(.horizontal, 13)
                 }
-                .frame(height: 92)
-                .animation(.easeOut(duration: 0.18), value: model.dragging)
-                .help("파일 \(model.shelf.count)개 · 원본 유지")
             }
         }
+        .frame(height: 92)
+        .animation(.easeOut(duration: 0.18), value: model.dragging)
+        .help("고정 \(model.items.count)개 · 원본 유지")
     }
 }
 
@@ -343,12 +303,12 @@ struct FileTile: View {
         }
         .buttonStyle(SoftButtonStyle())
         .help(item.resolve().path)
-        .onDrag { NSItemProvider(contentsOf: item.resolve()) ?? NSItemProvider() }
+        .onDrag { NSItemProvider(object: item.resolve() as NSURL) }
         .contextMenu {
             Button("열기") { model.open(item) }
             Button("Finder에서 보기") { model.reveal(item) }
             Divider()
-            Button("Yobo에서 빼기") { model.remove(item, pin: false) }
+            Button("고정 해제") { model.remove(item) }
         }
     }
 }

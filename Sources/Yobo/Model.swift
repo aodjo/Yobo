@@ -81,8 +81,7 @@ final class YoboModel: ObservableObject {
     @Published var selected: Utility {
         didSet { defaults.set(selected.rawValue, forKey: "selectedUtility") }
     }
-    @Published var pinned: [FileReference] = []
-    @Published var shelf: [FileReference] = []
+    @Published var items: [FileReference] = []
     @Published var note: String {
         didSet { defaults.set(note, forKey: "quickNote") }
     }
@@ -121,6 +120,8 @@ final class YoboModel: ObservableObject {
      *
      * Only local preferences and file bookmarks are stored. Timer deadlines remain
      * accurate after display sleep or an application restart.
+     * Legacy folder and file collections are merged once, preserving bookmark
+     * identities and removing duplicate locations without modifying originals.
      *
      * @param {UserDefaults} [defaults=.standard] - The local preferences store.
      * @example
@@ -134,12 +135,18 @@ final class YoboModel: ObservableObject {
         doubleTapInterval = defaults.object(forKey: "doubleTapInterval") as? Double ?? 0.32
         reduceMotion = defaults.bool(forKey: "reduceMotion")
         focus = defaults.data(forKey: "focusClock").flatMap { try? JSONDecoder().decode(FocusClock.self, from: $0) } ?? FocusClock()
-        pinned = defaults.data(forKey: "pinnedFolders").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
-        shelf = defaults.data(forKey: "shelfFiles").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
-        for reference in pinned + shelf {
+        let saved = defaults.data(forKey: "dropfileItems").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) }
+        let oldFolders = defaults.data(forKey: "pinnedFolders").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
+        let oldFiles = defaults.data(forKey: "shelfFiles").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
+        var locations = Set<URL>()
+        items = (saved ?? (oldFolders + oldFiles)).filter {
+            locations.insert($0.resolve().standardizedFileURL).inserted
+        }
+        for reference in items {
             let url = reference.resolve()
             if url.startAccessingSecurityScopedResource() { accessedURLs.append(url) }
         }
+        saveFiles()
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
@@ -245,55 +252,51 @@ final class YoboModel: ObservableObject {
     }
 
     /**
-     * Opens a native picker for pinned folders or temporary file references.
+     * Opens one native picker for files and folders in the unified pinned collection.
      *
-     * @param {Bool} pin - True selects directories to pin; false accepts files and directories.
      * @returns {Void} No value. Cancelling the picker leaves all items unchanged.
      * @example
-     * model.chooseFiles(pin: true)
+     * model.chooseFiles()
      */
-    func chooseFiles(pin: Bool) {
+    func chooseFiles() {
         onSuspendCollapse?(true)
         defer { onSuspendCollapse?(false) }
         let picker = NSOpenPanel()
         picker.canChooseDirectories = true
-        picker.canChooseFiles = !pin
+        picker.canChooseFiles = true
         picker.allowsMultipleSelection = true
-        picker.prompt = pin ? "폴더 고정" : "담기"
-        picker.message = pin ? "고정할 폴더 선택" : "추가할 파일 선택"
-        if picker.runModal() == .OK { add(picker.urls, pin: pin) }
+        picker.prompt = "고정"
+        picker.message = "파일·폴더 선택"
+        if picker.runModal() == .OK { add(picker.urls) }
     }
 
     /**
      * Adds unique local references to Dropfile without modifying their originals.
      *
      * @param {URL[]} urls - Local file URLs from a picker or drag operation.
-     * @param {Bool} [pin=false] - Whether the references should be pinned directories.
      * @returns {Void} No value. Invalid or missing items are reported in the panel.
      * @example
-     * model.add([URL(fileURLWithPath: "/tmp")], pin: true)
+     * model.add([URL(fileURLWithPath: "/tmp")])
      */
-    func add(_ urls: [URL], pin: Bool = false) {
+    func add(_ urls: [URL]) {
         var added = 0
         var failed = 0
         for url in urls where url.isFileURL {
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !pin || isDirectory.boolValue else {
+            guard FileManager.default.fileExists(atPath: url.path) else {
                 failed += 1
                 continue
             }
-            let existing = pin ? pinned : shelf
-            guard !existing.contains(where: { $0.resolve().standardizedFileURL == url.standardizedFileURL }) else { continue }
+            guard !items.contains(where: { $0.resolve().standardizedFileURL == url.standardizedFileURL }) else { continue }
             do {
                 let item = try FileReference(url: url)
                 if url.startAccessingSecurityScopedResource() { accessedURLs.append(url) }
-                if pin { pinned.append(item) } else { shelf.append(item) }
+                items.append(item)
                 added += 1
             } catch { failed += 1 }
         }
         saveFiles()
         if failed > 0 { showToast("\(failed)개 항목을 담을 수 없어요. 접근 권한을 확인해 주세요.") }
-        else if added > 0 { showToast(pin ? "폴더 고정됨" : "파일 \(added)개 추가됨") }
+        else if added > 0 { showToast("\(added)개 고정됨") }
     }
 
     /**
@@ -329,14 +332,12 @@ final class YoboModel: ObservableObject {
      * Removes a Dropfile reference while leaving the original item untouched.
      *
      * @param {FileReference} item - The reference to remove.
-     * @param {Bool} pin - Whether the reference belongs to pinned folders.
      * @returns {Void} No value.
      * @example
-     * model.remove(item, pin: false)
+     * model.remove(item)
      */
-    func remove(_ item: FileReference, pin: Bool) {
-        if pin { pinned.removeAll { $0.id == item.id } }
-        else { shelf.removeAll { $0.id == item.id } }
+    func remove(_ item: FileReference) {
+        items.removeAll { $0.id == item.id }
         saveFiles()
     }
 
@@ -368,15 +369,18 @@ final class YoboModel: ObservableObject {
     func reveal(_ item: FileReference) { NSWorkspace.shared.activateFileViewerSelecting([item.resolve()]) }
 
     /**
-     * Persists the two Dropfile collections as bookmarks in local preferences.
+     * Persists unified file and folder bookmarks without altering legacy backups.
+     *
+     * An explicitly saved empty collection takes precedence over legacy data, so
+     * removed items do not reappear after restarting or repeating a migration.
      *
      * @returns {Void} No value.
      * @example
      * saveFiles()
      */
     private func saveFiles() {
-        defaults.set(try? JSONEncoder().encode(pinned), forKey: "pinnedFolders")
-        defaults.set(try? JSONEncoder().encode(shelf), forKey: "shelfFiles")
+        guard let data = try? JSONEncoder().encode(items) else { return }
+        defaults.set(data, forKey: "dropfileItems")
     }
 
     /**

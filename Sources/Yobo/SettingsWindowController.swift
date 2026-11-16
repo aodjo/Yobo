@@ -8,12 +8,15 @@ final class SettingsWindowController: NSWindowController {
      *
      * Closing the window retains its content and model so subsequent presentations
      * reuse the same window without resetting preferences or the selected utility.
+     * The hosting view publishes its minimum size so deferred SwiftUI layout cannot
+     * remove the native size constraint when an older saved frame is restored.
      *
      * @param {YoboModel} model - The shared preferences and utility state.
+     * @param {NSWindow.FrameAutosaveName} [frameAutosaveName="Yobo.Settings"] - The native frame persistence key.
      * @example
      * let settings = SettingsWindowController(model: model)
      */
-    init(model: YoboModel) {
+    init(model: YoboModel, frameAutosaveName: NSWindow.FrameAutosaveName = "Yobo.Settings") {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 540),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
@@ -22,14 +25,14 @@ final class SettingsWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.minSize = NSSize(width: 760, height: 500)
         window.backgroundColor = NSColor(red: 0.105, green: 0.105, blue: 0.115, alpha: 1)
         window.appearance = NSAppearance(named: .darkAqua)
         let hosting = NSHostingView(rootView: SettingsView(model: model).ignoresSafeArea())
-        hosting.sizingOptions = []
+        hosting.sizingOptions = [.minSize]
         window.contentView = hosting
+        window.contentMinSize = NSSize(width: 760, height: 500)
         window.center()
-        window.setFrameAutosaveName("Yobo.Settings")
+        window.setFrameAutosaveName(frameAutosaveName)
         super.init(window: window)
     }
 

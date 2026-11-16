@@ -105,7 +105,7 @@ struct IslandView: View {
                         Text("yobo").font(.system(size: 11, weight: .semibold, design: .rounded)).tracking(0.6)
                     }
                 }
-                .frame(width: model.notchWidth > 0 ? 28 : nil, height: model.compactSize.height)
+                .frame(width: model.notchWidth > 0 ? 40 : nil, height: model.compactSize.height)
                 if model.notchWidth > 0 {
                     Spacer(minLength: model.notchWidth)
                 } else {
@@ -114,15 +114,15 @@ struct IslandView: View {
                 Group {
                     if model.focus.running || model.focus.completed {
                         Text(model.focus.completed ? "✓" : model.timeLabel)
-                            .font(.system(size: 9, weight: .medium, design: .monospaced))
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
                             .foregroundStyle(Palette.accent).fixedSize()
                     } else {
                         Circle().fill(Palette.accent.opacity(model.hovered ? 0.8 : 0.4)).frame(width: 4, height: 4)
                     }
                 }
-                .frame(width: model.notchWidth > 0 ? 28 : nil, height: model.compactSize.height)
+                .frame(width: model.notchWidth > 0 ? 40 : nil, height: model.compactSize.height)
             }
-            .padding(.horizontal, model.notchWidth > 0 ? 0 : 14)
+            .padding(.horizontal, model.notchWidth > 0 ? 0 : 16)
             .frame(height: model.compactSize.height)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .contentShape(IslandShape())

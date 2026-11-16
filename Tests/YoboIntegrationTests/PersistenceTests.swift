@@ -27,21 +27,22 @@ final class PersistenceTests: XCTestCase {
                 model.shutdown()
                 defaults.removePersistentDomain(forName: suite)
             }
-            for (notch, size) in [
-                (CGFloat(0), CGSize(width: 112, height: 28)),
-                (CGFloat(0), CGSize(width: 118, height: 28)),
-                (CGFloat(185), CGSize(width: 241, height: 32)),
-                (CGFloat(185), CGSize(width: 247, height: 32))
+            for (notch, size, hovered) in [
+                (CGFloat(0), CGSize(width: 128, height: 32), false),
+                (CGFloat(0), CGSize(width: 128, height: 32), true),
+                (CGFloat(185), CGSize(width: 265, height: 36), false),
+                (CGFloat(185), CGSize(width: 265, height: 36), true)
             ] {
                 model.notchWidth = notch
                 model.compactSize = size
+                model.hovered = hovered
                 let renderer = ImageRenderer(content: IslandView(model: model).frame(width: size.width, height: size.height))
                 renderer.scale = 2
                 let image = try XCTUnwrap(renderer.cgImage)
                 let bitmap = NSBitmapImageRep(cgImage: image)
                 var logoPixels = 0
                 for y in 8..<Int(size.height * 2 - 8) {
-                    for x in 4..<Int((notch > 0 ? 28 : 70) * 2) {
+                    for x in 4..<Int((notch > 0 ? 40 : 70) * 2) {
                         if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
                            color.alphaComponent > 0.6 && min(color.redComponent, color.greenComponent, color.blueComponent) > 0.6 {
                             logoPixels += 1

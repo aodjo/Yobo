@@ -101,7 +101,7 @@ final class YoboModel: ObservableObject {
         didSet { defaults.set(reduceMotion, forKey: "reduceMotion") }
     }
     var notchWidth: CGFloat = 0
-    var compactSize = CGSize(width: 112, height: 28)
+    var compactSize = CGSize(width: 128, height: 32)
     var onToggle: (() -> Void)?
     var onResize: (() -> Void)?
     var onSuspendCollapse: ((Bool) -> Void)?

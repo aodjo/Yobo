@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import SwiftUI
+import YoboCore
 @testable import Yobo
 
 final class PersistenceTests: XCTestCase {
@@ -68,10 +69,10 @@ final class PersistenceTests: XCTestCase {
     }
 
     /**
-     * Verifies native top attachment and backplate coverage while panel sizes change.
+     * Verifies native top attachment while a spring opens and reverses inside a fixed window.
      *
-     * The panel remains offscreen and is never ordered in. This regression covers
-     * the gap caused by hosting-view intrinsic sizing during animated reversals.
+     * The panel remains offscreen. Every simulated animation frame must retain the
+     * exact window bounds and place the painted top row at the display attachment.
      *
      * @async
      * @returns {Void} No value; XCTest reports geometry that could expose an empty margin.
@@ -87,27 +88,41 @@ final class PersistenceTests: XCTestCase {
             let model = YoboModel(defaults: defaults)
             let panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isReleasedWhenClosed = false
-            let surface = IslandSurface(model: model)
-            panel.contentView = surface
+            let canvas = IslandCanvas(model: model)
+            panel.contentView = canvas
             defer {
                 panel.close()
                 model.shutdown()
                 defaults.removePersistentDomain(forName: suite)
             }
             let top: CGFloat = 1200
-            for size in [CGSize(width: 160, height: 35), CGSize(width: 230, height: 110), CGSize(width: 432, height: 280), CGSize(width: 380, height: 190), CGSize(width: 160, height: 35)] {
-                panel.setFrame(NSRect(x: 200, y: top - size.height, width: size.width, height: size.height), display: false)
-                surface.setFrameSize(size)
-                surface.updateGeometry()
-                surface.layoutSubtreeIfNeeded()
+            let fixedFrame = NSRect(x: 200, y: top - 400, width: 456, height: 400)
+            panel.setFrame(fixedFrame, display: false)
+            var width = Spring(317)
+            var height = Spring(35)
+            for frame in 0..<200 {
+                if frame == 0 { width.target = 432; height.target = 368 }
+                if frame == 15 { width.target = 317; height.target = 35 }
+                width.step(dt: 1 / 120)
+                height.step(dt: 1 / 120)
+                canvas.setIslandSize(CGSize(width: width.value, height: height.value))
+                let surface = canvas.surface
                 let backplate = try XCTUnwrap(surface.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
                 XCTAssertTrue(backplate.animationKeys()?.isEmpty ?? true)
-                XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5)
-                XCTAssertEqual(surface.bounds.size, size)
-                XCTAssertEqual(backplate.frame.size, size)
+                XCTAssertEqual(panel.frame, fixedFrame)
+                let topInWindow = surface.convert(CGPoint(x: surface.bounds.midX, y: 0), to: nil)
+                XCTAssertEqual(panel.convertPoint(toScreen: topInWindow).y, top, accuracy: 0.001)
+                XCTAssertEqual(surface.frame.minY, 0)
+                XCTAssertEqual(backplate.frame.size, surface.bounds.size)
                 XCTAssertEqual(try XCTUnwrap(backplate.path).boundingBoxOfPath.minY, 0, accuracy: 0.001)
-                XCTAssertEqual(try XCTUnwrap(backplate.path).boundingBoxOfPath.maxY, size.height, accuracy: 0.001)
+                XCTAssertEqual(try XCTUnwrap(backplate.path).boundingBoxOfPath.maxY, surface.bounds.height, accuracy: 0.001)
             }
+            XCTAssertEqual(canvas.surface.bounds.height, 35)
+            XCTAssertEqual(canvas.surface.bounds.width, 317)
+            let inside = panel.convertPoint(toScreen: canvas.surface.convert(CGPoint(x: 30, y: 10), to: nil))
+            let margin = panel.convertPoint(toScreen: canvas.convert(CGPoint(x: canvas.bounds.midX, y: 100), to: nil))
+            XCTAssertTrue(canvas.containsIsland(at: inside))
+            XCTAssertFalse(canvas.containsIsland(at: margin), "Transparent canvas must not capture input from the app underneath.")
         }
     }
 

@@ -12,8 +12,8 @@ final class IslandSurface: NSView {
     /**
      * Creates a native backplate and a transparent, top-aligned SwiftUI content layer.
      *
-     * The backplate follows native bounds synchronously rather than waiting for
-     * published SwiftUI state, preventing empty margins during animated resizing.
+     * The backplate follows the child surface synchronously rather than waiting
+     * for published SwiftUI state. The enclosing canvas and window stay stationary.
      *
      * @param {YoboModel} model - The utility state shared with the hosted interface.
      * @example
@@ -45,10 +45,10 @@ final class IslandSurface: NSView {
     required init?(coder: NSCoder) { return nil }
 
     /**
-     * Keeps the visible surface attached to the actual window bounds without implicit motion.
+     * Keeps the backplate and hosted controls aligned with the child surface bounds.
      *
-     * Window placement, shape size, and hosting bounds are committed in the same
-     * native animation transaction, including when an active spring reverses.
+     * Shape size and hosting bounds are committed in the same native animation
+     * transaction, including when the child surface's active spring reverses.
      *
      * @returns {Void} No value.
      * @example

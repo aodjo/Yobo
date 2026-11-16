@@ -83,11 +83,6 @@ struct IslandView: View {
                 contentVisible = expanded
             }
         }
-        .onHover { hover in
-            guard !model.expanded else { return }
-            withAnimation(.easeOut(duration: 0.18)) { model.hovered = hover }
-            model.onResize?()
-        }
         .onDrop(of: [UTType.fileURL], isTargeted: $model.dragging) { providers in
             model.select(.dropfile)
             if !model.expanded { model.onToggle?() }

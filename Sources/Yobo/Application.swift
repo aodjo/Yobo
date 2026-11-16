@@ -99,9 +99,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isMovable = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
-        panel.contentView = IslandSurface(model: model)
+        panel.acceptsMouseMovedEvents = true
+        panel.contentView = IslandCanvas(model: model)
         width = Spring(model.compactSize.width)
         height = Spring(model.compactSize.height)
+        positionCanvas()
         applyFrame()
         panel.orderFrontRegardless()
         installMenu()
@@ -109,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let displayObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.configureScreen()
+                self?.positionCanvas()
                 self?.retarget()
             }
         }
@@ -117,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 self?.detector.reset()
                 self?.configureScreen()
+                self?.positionCanvas()
                 self?.retarget()
             }
         }
@@ -300,25 +304,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /**
-     * Places the panel at the exact display top using the current spring dimensions.
+     * Positions the fixed animation canvas flush with the physical display top.
      *
-     * Resizing the actual window keeps its input region compact and avoids an
-     * invisible full-screen window that would intercept clicks in other apps.
+     * This runs at launch and when displays change. Ordinary animation never
+     * changes the window frame, preventing compositor gaps during live resizing.
+     *
+     * @returns {Void} No value.
+     * @example
+     * positionCanvas()
+     */
+    private func positionCanvas() {
+        guard let screen, let panel else { return }
+        let canvasSize = CGSize(width: max(model.expandedSize.width, model.compactSize.width) + 24,
+                                height: (Utility.allCases.map(\.height).max() ?? 368) + 24)
+        panel.setFrame(NSRect(x: screen.frame.midX - canvasSize.width / 2,
+                              y: screen.frame.maxY - canvasSize.height,
+                              width: canvasSize.width, height: canvasSize.height), display: false)
+    }
+
+    /**
+     * Applies the spring to the child surface inside a stationary window.
+     *
+     * Both the native backplate and hosted controls share the child's top origin.
+     * Transparent canvas margins pass mouse events to the underlying application.
      *
      * @returns {Void} No value.
      * @example
      * applyFrame()
      */
     private func applyFrame() {
-        guard let screen, let panel else { return }
-        let size = CGSize(width: width.value, height: height.value)
+        guard let panel, let canvas = panel.contentView as? IslandCanvas else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        panel.setFrame(NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height), display: false)
-        panel.contentView?.setFrameSize(size)
-        (panel.contentView as? IslandSurface)?.updateGeometry()
+        canvas.setIslandSize(CGSize(width: width.value, height: height.value))
+        panel.ignoresMouseEvents = !canvas.containsIsland(at: NSEvent.mouseLocation)
         CATransaction.commit()
         panel.displayIfNeeded()
+    }
+
+    /**
+     * Routes pointer input using the current visible island rather than the canvas.
+     *
+     * Global mouse movement remains observable while the window ignores input, so
+     * moving into the island restores clicks and file drops without stealing focus.
+     *
+     * @returns {Void} No value.
+     * @example
+     * updatePointerTracking()
+     */
+    private func updatePointerTracking() {
+        guard let panel, let canvas = panel.contentView as? IslandCanvas else { return }
+        let inside = canvas.containsIsland(at: NSEvent.mouseLocation)
+        panel.ignoresMouseEvents = !inside
+        let hovered = inside && !model.expanded
+        if model.hovered != hovered {
+            model.hovered = hovered
+            retarget()
+        }
     }
 
     /**
@@ -332,7 +374,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * installMonitors()
      */
     private func installMonitors() {
-        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown]
+        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown,
+                                         .mouseMoved, .leftMouseDragged, .rightMouseDragged, .leftMouseUp]
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in self?.handle(event, local: false) }) { monitors.append(monitor) }
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
             self?.handle(event, local: true)
@@ -351,6 +394,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      */
     private func handle(_ event: NSEvent, local: Bool) {
         switch event.type {
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .leftMouseUp:
+            updatePointerTracking()
         case .flagsChanged:
             detector.interval = model.doubleTapInterval
             let others = event.modifierFlags.intersection([.shift, .control, .option, .function])
@@ -360,8 +405,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if local && event.keyCode == 53 { collapse() }
         case .leftMouseDown, .rightMouseDown:
             detector.keyPressed()
-            if local && event.window === panel { break }
-            if model.expanded && !suspendCollapse && !panel.frame.contains(NSEvent.mouseLocation) { collapse() }
+            updatePointerTracking()
+            if model.expanded && !suspendCollapse,
+               let canvas = panel.contentView as? IslandCanvas,
+               !canvas.containsIsland(at: NSEvent.mouseLocation) { collapse() }
         default: break
         }
     }

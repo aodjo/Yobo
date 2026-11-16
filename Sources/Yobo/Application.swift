@@ -91,7 +91,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         model.onResize = { [weak self] in self?.retarget() }
         model.onSuspendCollapse = { [weak self] suspended in self?.suspendCollapse = suspended }
-        model.fileSearch.onSuspendCollapse = model.onSuspendCollapse
         configureScreen()
         panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Yobo"
@@ -114,7 +113,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
         installMenu()
         installMonitors()
-        model.fileSearch.start()
         let displayObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.configureScreen()

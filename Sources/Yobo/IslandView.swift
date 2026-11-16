@@ -182,7 +182,6 @@ struct IslandView: View {
     @ViewBuilder private var utilityBody: some View {
         switch model.selected {
         case .dropfile: DropfileView(model: model)
-        case .search: SearchView(model: model, search: model.fileSearch)
         case .focus: FocusView(model: model)
         case .notes: NotesView(model: model)
         case .settings: SettingsView(model: model)

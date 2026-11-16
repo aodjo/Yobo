@@ -5,12 +5,11 @@ import ApplicationServices
 import YoboCore
 
 enum Utility: String, CaseIterable {
-    case dropfile, search, focus, notes, settings
+    case dropfile, focus, notes, settings
 
     var symbol: String {
         switch self {
         case .dropfile: return "tray.and.arrow.down"
-        case .search: return "magnifyingglass"
         case .focus: return "timer"
         case .notes: return "note.text"
         case .settings: return "slider.horizontal.3"
@@ -19,7 +18,6 @@ enum Utility: String, CaseIterable {
     var title: String {
         switch self {
         case .dropfile: return "Dropfile"
-        case .search: return "Search"
         case .focus: return "Focus"
         case .notes: return "Quick Note"
         case .settings: return "Settings"
@@ -28,7 +26,6 @@ enum Utility: String, CaseIterable {
     var height: CGFloat {
         switch self {
         case .dropfile: return 204
-        case .search: return 260
         case .focus: return 200
         case .notes: return 200
         case .settings: return 236
@@ -80,7 +77,6 @@ struct FileReference: Identifiable, Codable {
 @MainActor
 final class YoboModel: ObservableObject {
     @Published var expanded = false
-    let fileSearch: FileSearch
     @Published var hovered = false
     @Published var selected: Utility {
         didSet { defaults.set(selected.rawValue, forKey: "selectedUtility") }
@@ -128,13 +124,11 @@ final class YoboModel: ObservableObject {
      * identities and removing duplicate locations without modifying originals.
      *
      * @param {UserDefaults} [defaults=.standard] - The local preferences store.
-     * @param {FileSearch?} [fileSearch=nil] - An optional isolated search service for previews and tests.
      * @example
      * let model = YoboModel()
      */
-    init(defaults: UserDefaults = .standard, fileSearch: FileSearch? = nil) {
+    init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.fileSearch = fileSearch ?? FileSearch(defaults: defaults)
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .dropfile
         note = defaults.string(forKey: "quickNote") ?? ""
         speed = defaults.object(forKey: "motionSpeed") as? Double ?? 1
@@ -166,7 +160,6 @@ final class YoboModel: ObservableObject {
      * model.shutdown()
      */
     func shutdown() {
-        fileSearch.shutdown()
         timer?.invalidate()
         accessedURLs.forEach { $0.stopAccessingSecurityScopedResource() }
         saveFiles()

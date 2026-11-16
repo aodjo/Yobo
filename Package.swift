@@ -6,7 +6,8 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "Yobo", targets: ["Yobo"])],
     targets: [
-        .target(name: "YoboCore"),
+        .systemLibrary(name: "CSQLite"),
+        .target(name: "YoboCore", dependencies: ["CSQLite"]),
         .executableTarget(name: "Yobo", dependencies: ["YoboCore"]),
         .testTarget(name: "YoboCoreTests", dependencies: ["YoboCore"]),
         .testTarget(name: "YoboIntegrationTests", dependencies: ["Yobo"])

@@ -49,6 +49,27 @@ struct YoboMark: View {
     }
 }
 
+struct IslandGlow: View {
+    var body: some View {
+        LinearGradient(colors: [
+            Color(red: 0.0, green: 0.45, blue: 0.62),
+            Color(red: 0.13, green: 0.20, blue: 0.55),
+            Color(red: 0.38, green: 0.14, blue: 0.67)
+        ], startPoint: .leading, endPoint: .trailing)
+        .mask {
+            LinearGradient(stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .black.opacity(0.1), location: 0.24),
+                .init(color: .black.opacity(0.55), location: 0.66),
+                .init(color: .black, location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+        }
+        .opacity(0.72)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct IslandView: View {
     @ObservedObject var model: YoboModel
     @State private var contentVisible = false
@@ -57,6 +78,9 @@ struct IslandView: View {
         GeometryReader { geometry in
             Color.clear
                 .frame(width: geometry.size.width, height: geometry.size.height)
+                .background(alignment: .bottom) {
+                    IslandGlow().frame(height: min(geometry.size.height, 72))
+                }
                 .overlay(alignment: .top) {
                     expandedContent
                         .frame(width: model.expandedSize.width, height: geometry.size.height, alignment: .top)

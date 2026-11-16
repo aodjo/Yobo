@@ -29,9 +29,9 @@ final class PersistenceTests: XCTestCase {
             }
             for (notch, size, hovered) in [
                 (CGFloat(0), CGSize(width: 128, height: 32), false),
-                (CGFloat(0), CGSize(width: 128, height: 32), true),
-                (CGFloat(185), CGSize(width: 265, height: 36), false),
-                (CGFloat(185), CGSize(width: 265, height: 36), true)
+                (CGFloat(0), CGSize(width: 134, height: 32), true),
+                (CGFloat(185), CGSize(width: 265, height: 32), false),
+                (CGFloat(185), CGSize(width: 271, height: 32), true)
             ] {
                 model.notchWidth = notch
                 model.compactSize = size

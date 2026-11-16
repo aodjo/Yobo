@@ -199,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let inset = screen.safeAreaInsets.top
         let notch = max(0, screen.frame.width - (screen.auxiliaryTopLeftArea?.width ?? screen.frame.width) - (screen.auxiliaryTopRightArea?.width ?? 0))
         model.notchWidth = inset > 0 ? notch : 0
-        model.compactSize = CGSize(width: inset > 0 ? notch + 80 : 128, height: inset > 0 ? inset + 4 : 32)
+        model.compactSize = CGSize(width: inset > 0 ? notch + 80 : 128, height: inset > 0 ? inset : 32)
     }
 
     /**
@@ -259,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * retarget()
      */
     private func retarget() {
-        let target = model.expanded ? model.expandedSize : model.compactSize
+        let target = model.expanded ? model.expandedSize : CGSize(width: model.compactSize.width + (model.hovered ? 6 : 0), height: model.compactSize.height)
         width.target = target.width
         height.target = target.height
         guard panel != nil else { return }
@@ -359,6 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hovered = inside && !model.expanded
         if model.hovered != hovered {
             model.hovered = hovered
+            retarget()
         }
     }
 

@@ -241,6 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         outsideClick.reset()
         if let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = frontmost }
+        if activate { model.revealUnreadAIAnswer() }
         model.expanded = true
         model.hovered = false
         retarget()

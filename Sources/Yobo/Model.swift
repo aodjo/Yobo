@@ -77,11 +77,16 @@ struct FileReference: Identifiable, Codable {
 @MainActor
 final class YoboModel: ObservableObject {
     static let navigationRevealHeight: CGFloat = 32 /** Additional bottom space revealed for the horizontal utility icons. */
-    @Published var expanded = false
+    @Published var expanded = false {
+        didSet { acknowledgeVisibleAIAnswer() }
+    }
     @Published var navigationRevealed = false
     @Published var hovered = false
     @Published var selected: Utility {
-        didSet { defaults.set(selected.rawValue, forKey: "selectedUtility") }
+        didSet {
+            defaults.set(selected.rawValue, forKey: "selectedUtility")
+            acknowledgeVisibleAIAnswer()
+        }
     }
     @Published var items: [FileReference] = []
     @Published var note: String {
@@ -95,7 +100,10 @@ final class YoboModel: ObservableObject {
     @Published var aiAnswer = ""
     @Published var aiError: String?
     @Published var isAskingAI = false
-    @Published var aiAnswerPresented = false
+    @Published var aiAnswerPresented = false {
+        didSet { acknowledgeVisibleAIAnswer() }
+    }
+    @Published var hasUnreadAIAnswer = false
     @Published var focus: FocusClock
     @Published var now = Date()
     @Published var trusted = AXIsProcessTrusted()
@@ -259,6 +267,7 @@ final class YoboModel: ObservableObject {
         aiRequestID = requestID
         aiQuestion = question
         aiAnswer = ""
+        hasUnreadAIAnswer = false
         aiError = nil
         isAskingAI = true
         aiDraft = ""
@@ -269,6 +278,7 @@ final class YoboModel: ObservableObject {
                 let reply = try await client.answer(to: messages)
                 guard let self, self.aiRequestID == requestID, !Task.isCancelled else { return }
                 self.aiAnswer = reply
+                self.hasUnreadAIAnswer = !(self.expanded && self.selected == .home && self.aiAnswerPresented && !self.composing)
                 self.aiConversation = Array((messages + [AIMessage(role: "assistant", content: reply)]).suffix(20))
                 self.isAskingAI = false
                 self.aiRequestID = nil
@@ -302,6 +312,39 @@ final class YoboModel: ObservableObject {
         isAskingAI = false
         if aiDraft.isEmpty { aiDraft = aiQuestion }
         beginComposing()
+    }
+
+    /**
+     * Opens an unread reply while preserving any unfinished next question.
+     *
+     * A collapsed island keeps its unread state until expansion actually reveals
+     * the answer. File-drop reveals can bypass this action and retain Dropfile.
+     *
+     * @returns {Void} No value; an absent unread answer leaves navigation unchanged.
+     * @example
+     * model.revealUnreadAIAnswer()
+     */
+    func revealUnreadAIAnswer() {
+        guard hasUnreadAIAnswer, !aiAnswer.isEmpty else { return }
+        select(.home)
+        composing = false
+        aiAnswerPresented = true
+    }
+
+    /**
+     * Clears the reply indicator only when the answer is visible in the open island.
+     *
+     * Opening another utility or composing a new draft does not mark an unseen
+     * answer as read. No notification or badge state changes the utility contents.
+     *
+     * @returns {Void} No value; hidden answers remain unread.
+     * @example
+     * acknowledgeVisibleAIAnswer()
+     */
+    private func acknowledgeVisibleAIAnswer() {
+        guard expanded, selected == .home, aiAnswerPresented, !composing, !aiAnswer.isEmpty,
+              hasUnreadAIAnswer else { return }
+        hasUnreadAIAnswer = false
     }
 
     /**

@@ -139,14 +139,22 @@ struct IslandView: View {
                 }
                 Group {
                     if model.focus.running || model.focus.completed {
-                        Text(model.focus.completed ? "✓" : model.timeLabel)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundStyle(Palette.accent).fixedSize()
+                        HStack(spacing: 3) {
+                            Text(model.focus.completed ? "✓" : model.timeLabel)
+                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                .foregroundStyle(Palette.accent).fixedSize()
+                            if model.hasUnreadAIAnswer {
+                                replyIndicator.scaleEffect(0.5).frame(width: 6, height: 6)
+                            }
+                        }
+                    } else if model.hasUnreadAIAnswer {
+                        replyIndicator.transition(.opacity)
                     } else {
                         Circle().fill(Palette.accent.opacity(model.hovered ? 0.8 : 0.4)).frame(width: 4, height: 4)
                     }
                 }
                 .frame(width: model.notchWidth > 0 ? 40 : nil, height: model.compactSize.height)
+                .animation(.easeOut(duration: model.reduceMotion ? 0.06 : 0.18), value: model.hasUnreadAIAnswer)
             }
             .padding(.horizontal, model.notchWidth > 0 ? 0 : 16)
             .frame(height: model.compactSize.height)
@@ -154,7 +162,17 @@ struct IslandView: View {
             .contentShape(IslandShape())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Yobo 열기")
+        .accessibilityLabel(model.hasUnreadAIAnswer ? "새 AI 답변 열기" : "Yobo 열기")
+    }
+
+    private var replyIndicator: some View {
+        ZStack {
+            Circle().fill(Palette.accent.opacity(0.18)).frame(width: 10, height: 10)
+            Circle().stroke(Palette.accent.opacity(0.65), lineWidth: 1).frame(width: 9, height: 9)
+            Circle().fill(Palette.accent).frame(width: 5, height: 5)
+        }
+        .frame(width: 10, height: 10)
+        .accessibilityHidden(true)
     }
 
     private var expandedContent: some View {

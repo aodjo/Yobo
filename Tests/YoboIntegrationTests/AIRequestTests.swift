@@ -101,6 +101,7 @@ final class AIRequestTests: XCTestCase {
         model.submitAIQuestion()
         try await waitForReply(model)
         XCTAssertNotNil(model.aiError)
+        XCTAssertFalse(model.hasUnreadAIAnswer)
         XCTAssertEqual(model.aiDraft, "실패해도 남는 질문")
 
         let slow = RecordingAIClient(delay: .seconds(30))
@@ -123,7 +124,49 @@ final class AIRequestTests: XCTestCase {
         let transportCancelled = await slow.cancelled
         XCTAssertTrue(transportCancelled)
         XCTAssertNil(cancelled.aiError)
+        XCTAssertFalse(cancelled.hasUnreadAIAnswer)
         XCTAssertTrue(cancelled.composing)
+    }
+
+    /**
+     * Verifies unread replies while collapsed and acknowledgement only after viewing.
+     *
+     * A Dropfile reveal must retain the indicator. Opening the answer clears it,
+     * and an already visible reply must not create a notification.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports missed or prematurely cleared indicators.
+     * @throws {Error} An asynchronous test wait is interrupted.
+     * @example
+     * swift test --filter testCollapsedReplyStaysUnreadUntilViewed
+     */
+    @MainActor func testCollapsedReplyStaysUnreadUntilViewed() async throws {
+        let suite = "dev.aodjo.Yobo.request-tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, aiClient: RecordingAIClient())
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.expanded = true
+        model.aiDraft = "닫은 뒤 도착할 질문"
+        model.submitAIQuestion()
+        model.expanded = false
+        try await waitForReply(model)
+        XCTAssertTrue(model.hasUnreadAIAnswer)
+        model.select(.dropfile)
+        model.expanded = true
+        XCTAssertTrue(model.hasUnreadAIAnswer)
+        model.expanded = false
+        model.aiDraft = "보존할 다음 초안"
+        model.revealUnreadAIAnswer()
+        XCTAssertEqual(model.selected, .home)
+        XCTAssertTrue(model.aiAnswerPresented)
+        XCTAssertTrue(model.hasUnreadAIAnswer)
+        XCTAssertEqual(model.aiDraft, "보존할 다음 초안")
+        model.expanded = true
+        XCTAssertFalse(model.hasUnreadAIAnswer)
+        model.beginComposing()
+        model.submitAIQuestion()
+        try await waitForReply(model)
+        XCTAssertFalse(model.hasUnreadAIAnswer)
     }
 
     /**

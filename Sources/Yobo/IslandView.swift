@@ -174,8 +174,12 @@ struct IslandView: View {
                              wantsFocus: model.expanded && model.selected != .notes,
                              onBegin: model.beginComposing,
                              onDismiss: {
-                                 if model.selected == .home && model.composing { model.endComposing() }
+                                 if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.endComposing() }
                                  else { model.onToggle?() }
+                             },
+                             onSubmit: {
+                                 if model.composing { model.submitAIQuestion() }
+                                 else if !model.isAskingAI { model.beginComposing() }
                              })
                 .frame(height: 78)
                 .padding(.horizontal, 27)

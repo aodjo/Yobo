@@ -4,23 +4,41 @@ import SwiftUI
 struct AIComposerHome: View {
     @ObservedObject var model: YoboModel
 
+    private var engaged: Bool { model.composing || model.aiAnswerPresented }
+
     var body: some View {
         GeometryReader { geometry in
             YoboMark()
-                .scaleEffect(model.composing ? 1 : 3)
-                .position(x: model.composing ? 10 : geometry.size.width / 2,
-                          y: model.composing ? 24 : Utility.home.height / 2)
+                .scaleEffect(engaged ? 1 : 3)
+                .position(x: engaged ? 10 : geometry.size.width / 2,
+                          y: engaged ? 24 : Utility.home.height / 2)
                 .animation(.easeOut(duration: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.08 : 0.22),
-                           value: model.composing)
+                           value: engaged)
             HStack {
-                Text("AI 메시지")
+                Text(model.isAskingAI ? "생각 중…" : "AI 메시지")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Palette.secondary)
                     .padding(.leading, 26)
                 Spacer()
+                if model.isAskingAI {
+                    ProgressView().controlSize(.mini)
+                    Button { model.cancelAIQuestion() } label: {
+                        Image(systemName: "stop.fill").font(.system(size: 10)).frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(SoftButtonStyle())
+                    .help("질문 취소")
+                    .accessibilityLabel("AI 질문 취소")
+                } else if model.composing && (!model.aiAnswer.isEmpty || model.aiError != nil) {
+                    Button { model.showAIAnswer() } label: {
+                        Image(systemName: "bubble.left").font(.system(size: 12)).frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(SoftButtonStyle())
+                    .help("최근 답변")
+                    .accessibilityLabel("최근 AI 답변 보기")
+                }
                 Button {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(model.aiDraft, forType: .string)
+                    NSPasteboard.general.setString(model.aiAnswerPresented ? model.aiAnswer : model.aiDraft, forType: .string)
                 } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.system(size: 12))
@@ -28,17 +46,48 @@ struct AIComposerHome: View {
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(SoftButtonStyle())
-                .disabled(model.aiDraft.isEmpty)
-                .help("문장 복사")
-                .accessibilityLabel("AI 메시지 복사")
+                .disabled(model.aiAnswerPresented ? model.aiAnswer.isEmpty : model.aiDraft.isEmpty)
+                .help(model.aiAnswerPresented ? "답변 복사" : "문장 복사")
+                .accessibilityLabel(model.aiAnswerPresented ? "AI 답변 복사" : "AI 메시지 복사")
+                if model.composing {
+                    Button { model.submitAIQuestion() } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 17)).foregroundStyle(Palette.accent)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(SoftButtonStyle())
+                    .disabled(model.isAskingAI || model.aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .help("질문 보내기 · Enter")
+                    .accessibilityLabel("AI에게 질문 보내기")
+                }
             }
             .frame(height: 48)
-            .opacity(model.composing ? 1 : 0)
-            .allowsHitTesting(model.composing)
-            .accessibilityHidden(!model.composing)
+            .foregroundStyle(Palette.secondary)
+            .opacity(engaged ? 1 : 0)
+            .allowsHitTesting(engaged)
+            .accessibilityHidden(!engaged)
+            if model.aiAnswerPresented {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(model.aiQuestion).font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                        if let error = model.aiError {
+                            Text(error).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+                            Button("문장 수정") { model.beginComposing() }
+                                .font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(Palette.accent)
+                        } else if !model.aiAnswer.isEmpty {
+                            Text(model.aiAnswer).font(.system(size: 13)).foregroundStyle(.white.opacity(0.9))
+                                .textSelection(.enabled)
+                                .accessibilityIdentifier("ai.answer")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 78)
+                .padding(.top, 50)
+            }
         }
         .frame(height: Utility.home.height)
-        .accessibilityLabel(model.composing ? "AI 메시지 작성" : "Yobo 홈")
+        .accessibilityLabel(engaged ? "Yobo AI" : "Yobo 홈")
     }
 }
 
@@ -48,6 +97,7 @@ struct AIComposerEditor: NSViewRepresentable {
     var wantsFocus: Bool
     var onBegin: () -> Void
     var onDismiss: () -> Void
+    var onSubmit: () -> Void = {}
 
     /**
      * Creates the delegate that synchronizes the AI draft with local storage.
@@ -92,9 +142,11 @@ struct AIComposerEditor: NSViewRepresentable {
         editor.setAccessibilityLabel("AI에게 보낼 문장")
         editor.setAccessibilityIdentifier("ai.draft.editor")
         editor.string = text
+        editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
         editor.delegate = context.coordinator
         editor.onBegin = onBegin
         editor.onDismiss = onDismiss
+        editor.onSubmit = onSubmit
         editor.textColor = presented ? NSColor.white.withAlphaComponent(0.9) : .clear
         editor.insertionPointColor = presented ? .white : .clear
         editor.wantsFocus = wantsFocus
@@ -119,13 +171,14 @@ struct AIComposerEditor: NSViewRepresentable {
         guard let editor = scroll.documentView as? AIComposerTextView else { return }
         editor.onBegin = onBegin
         editor.onDismiss = onDismiss
+        editor.onSubmit = onSubmit
         editor.textColor = presented ? NSColor.white.withAlphaComponent(0.9) : .clear
         editor.insertionPointColor = presented ? .white : .clear
         editor.wantsFocus = wantsFocus
         if !context.coordinator.updatingBinding, !editor.hasMarkedText(), editor.string != text {
-            let selection = editor.selectedRange()
             editor.string = text
-            editor.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
+            editor.undoManager?.removeAllActions()
+            editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
         }
     }
 
@@ -161,8 +214,11 @@ struct AIComposerEditor: NSViewRepresentable {
 
 @MainActor
 final class AIComposerTextView: NSTextView {
+    private let draftUndoManager = UndoManager()
+    override var undoManager: UndoManager? { draftUndoManager }
     var onBegin: () -> Void = {}
     var onDismiss: () -> Void = {}
+    var onSubmit: () -> Void = {}
     var wantsFocus = false {
         didSet {
             if wantsFocus && !oldValue { requestFocus() }
@@ -170,6 +226,8 @@ final class AIComposerTextView: NSTextView {
         }
     }
     private var keyObserver: NSObjectProtocol?
+    private var confirmingMarkedText = false
+    private var activeKeyModifiers: NSEvent.ModifierFlags = []
 
     /**
      * Removes the passive window-focus observer when the editor is released.
@@ -218,6 +276,56 @@ final class AIComposerTextView: NSTextView {
             if window.firstResponder !== self { window.makeFirstResponder(self) }
         }
     }
+
+    /**
+     * Keeps Return used to confirm an input-method candidate separate from submission.
+     *
+     * Input methods may commit marked text before dispatching insertNewline. The
+     * original event's composition state prevents that same Return from sending.
+     *
+     * @param {NSEvent} event - The key event delivered to the native editor.
+     * @returns {Void} No value; normal editing shortcuts continue through AppKit.
+     * @example
+     * editor.keyDown(with: event)
+     */
+    override func keyDown(with event: NSEvent) {
+        activeKeyModifiers = event.modifierFlags
+        confirmingMarkedText = (event.keyCode == 36 || event.keyCode == 76) && hasMarkedText()
+        defer { confirmingMarkedText = false; activeKeyModifiers = [] }
+        super.keyDown(with: event)
+    }
+
+    /**
+     * Sends the current draft on Return while preserving Shift-Return for newlines.
+     *
+     * Return that confirms marked text ends composition without submitting. The
+     * host validates empty drafts and concurrent requests before contacting an AI.
+     *
+     * @param {Any?} sender - The key binding or responder requesting a newline.
+     * @returns {Void} No value; the host owns the asynchronous request.
+     * @example
+     * editor.insertNewline(nil)
+     */
+    override func insertNewline(_ sender: Any?) {
+        if hasMarkedText() || confirmingMarkedText {
+            inputContext?.discardMarkedText()
+            unmarkText()
+            didChangeText()
+            return
+        }
+        if activeKeyModifiers.contains(.shift) || NSApp.currentEvent?.modifierFlags.contains(.shift) == true { super.insertNewline(sender) }
+        else { onSubmit() }
+    }
+
+    /**
+     * Inserts an explicit line break without treating it as a submission.
+     *
+     * @param {Any?} sender - The Shift-Return key binding or an explicit editor command.
+     * @returns {Void} No value; normal native text-change notifications persist it.
+     * @example
+     * editor.insertNewlineIgnoringFieldEditor(nil)
+     */
+    override func insertNewlineIgnoringFieldEditor(_ sender: Any?) { super.insertNewline(sender) }
 
     /**
      * Reveals the draft before inserting committed typing, paste, or dictated text.

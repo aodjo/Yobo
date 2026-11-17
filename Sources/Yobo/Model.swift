@@ -91,6 +91,11 @@ final class YoboModel: ObservableObject {
         didSet { defaults.set(aiDraft, forKey: "aiDraft") }
     }
     @Published var composing = false
+    @Published var aiQuestion = ""
+    @Published var aiAnswer = ""
+    @Published var aiError: String?
+    @Published var isAskingAI = false
+    @Published var aiAnswerPresented = false
     @Published var focus: FocusClock
     @Published var now = Date()
     @Published var trusted = AXIsProcessTrusted()
@@ -113,6 +118,10 @@ final class YoboModel: ObservableObject {
     var onOpenSettings: (() -> Void)?
     var onSuspendCollapse: ((Bool) -> Void)?
     private let defaults: UserDefaults
+    private let aiClient: any AIResponding
+    private var aiTask: Task<Void, Never>?
+    private var aiRequestID: UUID?
+    private var aiConversation: [AIMessage] = []
     private var timer: Timer?
     private var toastTask: Task<Void, Never>?
     private var accessedURLs: [URL] = []
@@ -133,11 +142,13 @@ final class YoboModel: ObservableObject {
      * identities and removing duplicate locations without modifying originals.
      *
      * @param {UserDefaults} [defaults=.standard] - The local preferences store.
+     * @param {AIResponding} [aiClient=CodexClient()] - The authenticated AI transport.
      * @example
      * let model = YoboModel()
      */
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, aiClient: any AIResponding = CodexClient()) {
         self.defaults = defaults
+        self.aiClient = aiClient
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home
         note = defaults.string(forKey: "quickNote") ?? ""
         aiDraft = defaults.string(forKey: "aiDraft") ?? ""
@@ -171,6 +182,9 @@ final class YoboModel: ObservableObject {
      * model.shutdown()
      */
     func shutdown() {
+        aiRequestID = nil
+        aiTask?.cancel()
+        aiTask = nil
         timer?.invalidate()
         accessedURLs.forEach { $0.stopAccessingSecurityScopedResource() }
         saveFiles()
@@ -203,6 +217,7 @@ final class YoboModel: ObservableObject {
      */
     func beginComposing() {
         select(.home)
+        aiAnswerPresented = false
         guard !composing else { return }
         withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) { composing = true }
     }
@@ -218,7 +233,87 @@ final class YoboModel: ObservableObject {
      * model.endComposing()
      */
     func endComposing() {
-        withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) { composing = false }
+        withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) {
+            composing = false
+            aiAnswerPresented = false
+        }
+    }
+
+    /**
+     * Sends a nonempty draft to Codex and presents its answer inside the island.
+     *
+     * Repeated Return presses cannot start duplicate requests. Successful messages
+     * form recent conversation context; failures restore the submitted draft only
+     * when the user has not already started another message.
+     *
+     * @returns {Void} No value; the request runs asynchronously and updates published state.
+     * @example
+     * model.submitAIQuestion()
+     */
+    func submitAIQuestion() {
+        let question = aiDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, !isAskingAI else { return }
+        let requestID = UUID()
+        let messages = aiConversation + [AIMessage(role: "user", content: question)]
+        let client = aiClient
+        aiRequestID = requestID
+        aiQuestion = question
+        aiAnswer = ""
+        aiError = nil
+        isAskingAI = true
+        aiDraft = ""
+        composing = false
+        aiAnswerPresented = true
+        aiTask = Task { [weak self] in
+            do {
+                let reply = try await client.answer(to: messages)
+                guard let self, self.aiRequestID == requestID, !Task.isCancelled else { return }
+                self.aiAnswer = reply
+                self.aiConversation = Array((messages + [AIMessage(role: "assistant", content: reply)]).suffix(20))
+                self.isAskingAI = false
+                self.aiRequestID = nil
+                self.aiTask = nil
+            } catch {
+                guard let self, self.aiRequestID == requestID else { return }
+                self.aiError = error.localizedDescription
+                self.isAskingAI = false
+                self.aiRequestID = nil
+                self.aiTask = nil
+                if self.aiDraft.isEmpty { self.aiDraft = question }
+            }
+        }
+    }
+
+    /**
+     * Cancels the active request and restores its question for editing.
+     *
+     * A request identifier prevents a late reply from replacing newer state.
+     * Text already entered for another question is retained without replacement.
+     *
+     * @returns {Void} No value; the transport terminates its process asynchronously.
+     * @example
+     * model.cancelAIQuestion()
+     */
+    func cancelAIQuestion() {
+        guard isAskingAI else { return }
+        aiRequestID = nil
+        aiTask?.cancel()
+        aiTask = nil
+        isAskingAI = false
+        if aiDraft.isEmpty { aiDraft = aiQuestion }
+        beginComposing()
+    }
+
+    /**
+     * Reopens the most recent answer while preserving any unfinished next question.
+     *
+     * @returns {Void} No value; the native draft remains available when typing resumes.
+     * @example
+     * model.showAIAnswer()
+     */
+    func showAIAnswer() {
+        composing = false
+        aiAnswerPresented = true
     }
 
     /**

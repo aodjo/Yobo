@@ -8,9 +8,9 @@ final class MusicStore: ObservableObject {
     @Published private(set) var lyrics: MusicLyrics?
     @Published private(set) var artwork: NSImage?
     @Published private(set) var commandPending = false
-    @Published private(set) var connecting: MusicPlayer?
+    private(set) var authorizing: MusicPlayer?
     @Published private(set) var error: String?
-    var onConnectionPending: ((Bool) -> Void)?
+    var onAuthorizationPending: ((Bool) -> Void)?
     private let provider: any MusicProviding
     private let lyricProvider: any MusicLyricsProviding
     private var preferred: MusicPlayer?
@@ -26,7 +26,7 @@ final class MusicStore: ObservableObject {
     private var lyricTask: Task<Void, Never>?
     private var artTask: Task<Void, Never>?
     private var commandTask: Task<Void, Never>?
-    private var connectionTask: Task<Void, Never>?
+    private var authorizationAttempted: Set<MusicPlayer> = []
 
     /**
      * Creates a dormant music store with replaceable native and lyric providers.
@@ -47,8 +47,8 @@ final class MusicStore: ObservableObject {
     /**
      * Observes the supported players while the music screen is visible.
      *
-     * Repeated starts share one poll loop. All ordinary polls are permission-free;
-     * a connection dialog can only originate from the explicit connection action.
+     * Repeated starts share one poll loop. Later observations are permission-free;
+     * a first visible observation may request native access once per running app.
      *
      * @returns {Void} No value; published observations update the music view.
      * @example
@@ -79,7 +79,7 @@ final class MusicStore: ObservableObject {
      * music.stop()
      */
     func stop() {
-        let wasConnecting = connecting != nil
+        let wasAuthorizing = authorizing != nil
         observing = false
         epoch = UUID()
         mutation += 1
@@ -90,10 +90,9 @@ final class MusicStore: ObservableObject {
         lyricTask?.cancel(); lyricTask = nil
         artTask?.cancel(); artTask = nil
         commandTask?.cancel(); commandTask = nil
-        connectionTask?.cancel(); connectionTask = nil
         commandPending = false
-        connecting = nil
-        if wasConnecting { onConnectionPending?(false) }
+        authorizing = nil
+        if wasAuthorizing { onAuthorizationPending?(false) }
     }
 
     /**
@@ -108,7 +107,7 @@ final class MusicStore: ObservableObject {
      * await music.refresh()
      */
     func refresh() async {
-        guard observing, refreshID == nil, !commandPending, connecting == nil else { return }
+        guard observing, refreshID == nil, !commandPending else { return }
         let identifier = UUID()
         let token = epoch
         let revision = mutation
@@ -117,7 +116,18 @@ final class MusicStore: ObservableObject {
         var updates: [MusicSnapshot] = []
         for player in MusicPlayer.allCases {
             guard !Task.isCancelled, observing, epoch == token else { return }
-            var snapshot = await provider.snapshot(for: player, requestPermission: false)
+            let requestPermission = !authorizationAttempted.contains(player)
+            if requestPermission {
+                authorizing = player
+                onAuthorizationPending?(true)
+            }
+            var snapshot = await provider.snapshot(for: player, requestPermission: requestPermission)
+            guard observing, epoch == token, !Task.isCancelled else { return }
+            if requestPermission {
+                authorizing = nil
+                onAuthorizationPending?(false)
+                if snapshot.access != .notRunning { authorizationAttempted.insert(player) }
+            }
             if snapshot.access == .unavailable,
                let previous = snapshots.first(where: { $0.player == player && $0.track != nil }),
                Date().timeIntervalSince(previous.observedAt) < 2 { snapshot = previous }
@@ -126,46 +136,6 @@ final class MusicStore: ObservableObject {
         guard observing, epoch == token, mutation == revision, !Task.isCancelled else { return }
         snapshots = updates
         install(MusicSnapshot.choose(updates, current: current?.player, preferred: preferred))
-    }
-
-    /**
-     * Opens a selected player or explicitly requests its automation permission.
-     *
-     * Opening an app never starts playback. A denied connection routes the user
-     * to macOS Automation settings rather than repeatedly requesting permission.
-     *
-     * @param {MusicPlayer} player - The source whose connection button was pressed.
-     * @returns {Void} No value; native permission decisions belong to the user.
-     * @example
-     * music.connect(.spotify)
-     */
-    func connect(_ player: MusicPlayer) {
-        guard connecting == nil else { return }
-        if snapshots.first(where: { $0.player == player })?.access == .denied {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") { NSWorkspace.shared.open(url) }
-            return
-        }
-        let snapshot = snapshots.first { $0.player == player }
-        if snapshot?.access == .notRunning || (snapshot?.access == .ready && snapshot?.track == nil) {
-            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: player.bundleID) { NSWorkspace.shared.open(url) }
-            else { error = "\(player.title)을 찾을 수 없습니다." }
-            return
-        }
-        let token = epoch
-        connecting = player
-        onConnectionPending?(true)
-        mutation += 1
-        connectionTask = Task { [weak self, provider] in
-            let snapshot = await provider.snapshot(for: player, requestPermission: true)
-            guard let self, self.observing, self.epoch == token, !Task.isCancelled else { return }
-            self.connecting = nil
-            self.onConnectionPending?(false)
-            self.connectionTask = nil
-            self.snapshots.removeAll { $0.player == player }
-            self.snapshots.append(snapshot)
-            self.install(MusicSnapshot.choose(self.snapshots, current: self.current?.player, preferred: self.preferred))
-            await self.refresh()
-        }
     }
 
     /**

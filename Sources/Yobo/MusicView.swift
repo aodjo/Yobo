@@ -52,24 +52,16 @@ struct MusicView: View {
                         .font(.system(size: 29, weight: .light)).foregroundStyle(Palette.tertiary)
                         .frame(width: 150, height: 104)
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(music.snapshots.contains(where: { $0.access == .needsPermission || $0.access == .denied || $0.access == .unavailable }) ? "음악 앱 연결" : "재생 중인 음악 없음")
-                            .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.secondary)
-                        HStack(spacing: 16) {
-                            ForEach(music.snapshots, id: \.player) { snapshot in
-                                Button {
-                                    music.connect(snapshot.player)
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        if music.connecting == snapshot.player { ProgressView().controlSize(.mini) }
-                                        else { Image(systemName: snapshot.player.symbol) }
-                                        Text(connectionTitle(snapshot))
-                                    }
-                                    .font(.system(size: 11)).foregroundStyle(Palette.accent)
+                        if music.snapshots.contains(where: { $0.access == .denied || $0.access == .needsPermission }) {
+                            Button("음악 앱 제어 권한 설정") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+                                    NSWorkspace.shared.open(url)
                                 }
-                                .buttonStyle(.plain)
-                                .disabled(music.connecting != nil)
-                                .accessibilityIdentifier("music.connect.\(snapshot.player.rawValue)")
                             }
+                            .font(.system(size: 12)).foregroundStyle(Palette.secondary).buttonStyle(.plain)
+                        } else {
+                            Text(music.snapshots.contains(where: { $0.access == .unavailable }) ? "재생 정보를 가져올 수 없습니다." : "재생 중인 음악 없음")
+                                .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.secondary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,7 +105,6 @@ struct MusicView: View {
             Button("자동 선택") { music.selectPlayer(nil) }
             ForEach(MusicPlayer.allCases) { player in
                 Button(player.title) { music.selectPlayer(player) }
-                Button("\(player.title) 연결") { music.connect(player) }
             }
             Divider()
             Button("가사 다시 불러오기") { music.retryLyrics() }
@@ -149,19 +140,7 @@ struct MusicView: View {
         .buttonStyle(SoftButtonStyle()).help(label).accessibilityLabel(label)
     }
 
-    /**
-     * Names the next useful action for an idle or unauthorized player.
-     *
-     * @param {MusicSnapshot} snapshot - The player's latest connection state.
-     * @returns {String} A short app-specific connection, launch, or settings label.
-     * @example
-     * let label = connectionTitle(snapshot)
-     */
-    private func connectionTitle(_ snapshot: MusicSnapshot) -> String {
-        let action = snapshot.access == .denied ? "권한 설정"
-            : snapshot.access == .needsPermission || snapshot.access == .unavailable ? "연결" : "열기"
-        return snapshot.player.title + " " + action
-    }
+
 }
 
 struct MusicLyricsView: View {

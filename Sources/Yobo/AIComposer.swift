@@ -6,26 +6,17 @@ struct AIComposerHome: View {
 
     private var engaged: Bool { model.composing || model.aiAnswerPresented }
 
-    private var title: String {
-        if model.isAskingAI { return "생각 중…" }
-        return "AI 메시지"
-    }
-
     var body: some View {
         GeometryReader { geometry in
             YoboMark()
-                .scaleEffect(engaged ? 1 : 3)
-                .position(x: engaged ? 10 : geometry.size.width / 2,
-                          y: engaged ? 24 : Utility.home.height / 2)
+                .scaleEffect(3)
+                .position(x: geometry.size.width / 2, y: Utility.home.height / 2)
+                .opacity(engaged ? 0 : 1)
                 .animation(.easeOut(duration: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.08 : 0.22),
                            value: engaged)
-            HStack {
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Palette.secondary)
-                    .padding(.leading, 26)
-                Spacer()
-                if model.isAskingAI {
+            if model.isAskingAI {
+                HStack {
+                    Spacer()
                     ProgressView().controlSize(.mini)
                     Button { model.cancelAIQuestion() } label: {
                         Image(systemName: "stop.fill").font(.system(size: 10)).frame(width: 28, height: 28)
@@ -34,23 +25,9 @@ struct AIComposerHome: View {
                     .help("질문 취소")
                     .accessibilityLabel("AI 질문 취소")
                 }
-                if model.composing {
-                    Button { model.submitAIQuestion() } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 17)).foregroundStyle(Palette.accent)
-                            .frame(width: 28, height: 28)
-                    }
-                    .buttonStyle(SoftButtonStyle())
-                    .disabled(model.isAskingAI || model.aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .help("질문 보내기 · Enter")
-                    .accessibilityLabel("AI에게 질문 보내기")
-                }
+                .frame(height: 48)
+                .foregroundStyle(Palette.secondary)
             }
-            .frame(height: 48)
-            .foregroundStyle(Palette.secondary)
-            .opacity(engaged ? 1 : 0)
-            .allowsHitTesting(engaged)
-            .accessibilityHidden(!engaged)
             if model.aiAnswerPresented {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 9) {

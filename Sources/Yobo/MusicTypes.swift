@@ -106,11 +106,11 @@ struct MusicLyrics: Equatable, Sendable {
 
 protocol MusicProviding: Sendable {
     /**
-     * Reads a running player's state without launching it or prompting implicitly.
+     * Reads a running player's state without launching it, requesting access only on its first visible observation.
      *
      * @async
      * @param {MusicPlayer} player - The supported music application to read.
-     * @param {Bool} requestPermission - Whether the user explicitly chose to connect.
+     * @param {Bool} requestPermission - Whether this first visible observation may request native automation access.
      * @returns {MusicSnapshot} Metadata or a recoverable connection state.
      * @example
      * let snapshot = await provider.snapshot(for: .spotify, requestPermission: false)

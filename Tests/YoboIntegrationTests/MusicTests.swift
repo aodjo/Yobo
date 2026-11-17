@@ -110,10 +110,10 @@ final class MusicTests: XCTestCase {
     }
 
     /**
-     * Verifies permission-free observation and correctly targeted transport actions.
+     * Verifies automatic first-use authorization and correctly targeted transport actions.
      *
-     * Construction must stay dormant. Double presses cannot enqueue duplicate
-     * commands, and hiding the utility stops further polling.
+     * Construction stays dormant. First visible observation requests access once;
+     * later polls and duplicate commands cannot repeat that authorization.
      *
      * @async
      * @returns {Void} No value; XCTest reports unsolicited access or wrong-player control.
@@ -141,7 +141,8 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(commands.first?.0, .next)
         XCTAssertEqual(commands.first?.1, .spotify)
         let requests = await provider.requests
-        XCTAssertTrue(requests.allSatisfy { !$0 })
+        XCTAssertEqual(requests.filter { $0 }.count, 2)
+        XCTAssertTrue(requests.suffix(2).allSatisfy { !$0 })
         store.stop()
         let count = await provider.requests.count
         try await Task.sleep(for: .milliseconds(100))
@@ -150,37 +151,36 @@ final class MusicTests: XCTestCase {
     }
 
     /**
-     * Verifies that an explicit connection protects its pending permission dialog.
+     * Verifies that automatic first-use access protects its native permission dialog.
      *
-     * Hiding the music view releases dismissal protection immediately, and a
-     * cancelled native callback cannot restore a stale connection state.
+     * No application-level connection action is required. Hiding the view releases
+     * protection, and a cancelled callback cannot restore stale authorization state.
      *
      * @async
      * @returns {Void} No value; XCTest reports a stuck or unprotected authorization.
      * @throws {Error} The asynchronous fixture wait is interrupted.
      * @example
-     * swift test --filter testExplicitMusicConnectionProtectsPermissionDialog
+     * swift test --filter testAutomaticMusicAuthorizationProtectsPermissionDialog
      */
-    @MainActor func testExplicitMusicConnectionProtectsPermissionDialog() async throws {
-        let provider = FixtureMusicProvider()
+    @MainActor func testAutomaticMusicAuthorizationProtectsPermissionDialog() async throws {
+        let provider = FixtureMusicProvider(authorizationDelay: .milliseconds(100))
         await provider.setSnapshot(MusicSnapshot(player: .spotify, access: .needsPermission))
         let store = MusicStore(provider: provider, lyricProvider: FixtureLyricsProvider())
         defer { store.stop() }
         var protection: [Bool] = []
-        store.onConnectionPending = { protection.append($0) }
+        store.onAuthorizationPending = { protection.append($0) }
         store.start()
         try await Task.sleep(for: .milliseconds(20))
-        store.connect(.spotify)
-        XCTAssertEqual(protection, [true])
-        XCTAssertEqual(store.connecting, .spotify)
-        try await Task.sleep(for: .milliseconds(10))
+        XCTAssertEqual(protection.last, true)
+        XCTAssertEqual(store.authorizing, .spotify)
         store.stop()
-        XCTAssertEqual(protection, [true, false])
+        XCTAssertEqual(protection.last, false)
+        let stopped = protection
         try await Task.sleep(for: .milliseconds(120))
-        XCTAssertNil(store.connecting)
-        XCTAssertEqual(protection, [true, false])
+        XCTAssertNil(store.authorizing)
+        XCTAssertEqual(protection, stopped)
         let requests = await provider.requests
-        XCTAssertEqual(requests.filter { $0 }.count, 1)
+        XCTAssertEqual(requests.filter { $0 }.count, 2)
     }
 
     /**
@@ -281,8 +281,18 @@ final class MusicTests: XCTestCase {
 
 private actor FixtureMusicProvider: MusicProviding {
     private var snapshots: [MusicPlayer: MusicSnapshot] = [:]
+    private let authorizationDelay: Duration
     private(set) var requests: [Bool] = []
     private(set) var commands: [(MusicCommand, MusicPlayer)] = []
+
+    /**
+     * Creates a fixture with optional native-authorization latency.
+     *
+     * @param {Duration} [authorizationDelay=.zero] - Delay for first-use access to a running source.
+     * @example
+     * let provider = FixtureMusicProvider(authorizationDelay: .milliseconds(100))
+     */
+    init(authorizationDelay: Duration = .zero) { self.authorizationDelay = authorizationDelay }
 
     /**
      * Replaces one fixture observation without launching an application.
@@ -306,8 +316,9 @@ private actor FixtureMusicProvider: MusicProviding {
      */
     func snapshot(for player: MusicPlayer, requestPermission: Bool) async -> MusicSnapshot {
         requests.append(requestPermission)
-        if requestPermission { try? await Task.sleep(for: .milliseconds(100)) }
-        return snapshots[player] ?? MusicSnapshot(player: player, access: .notRunning)
+        let snapshot = snapshots[player] ?? MusicSnapshot(player: player, access: .notRunning)
+        if requestPermission && snapshot.access != .notRunning { try? await Task.sleep(for: authorizationDelay) }
+        return snapshot
     }
 
     /**

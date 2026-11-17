@@ -8,12 +8,12 @@ actor MusicBridge: MusicProviding {
     /**
      * Reads metadata using each application's native scripting interface.
      *
-     * Permission preflight never displays a dialog. Only an explicit connection
-     * may send the first Apple event; unopened applications are never launched.
+     * First visible observation may ask macOS for access to a running player.
+     * Later polls are permission-free, and unopened applications are never launched.
      *
      * @async
      * @param {MusicPlayer} player - The Music or Spotify application to inspect.
-     * @param {Bool} requestPermission - Whether the user pressed its connection button.
+     * @param {Bool} requestPermission - Whether this is the first visible observation of a running player.
      * @returns {MusicSnapshot} A current observation or actionable connection state.
      * @example
      * let snapshot = await bridge.snapshot(for: .spotify, requestPermission: false)

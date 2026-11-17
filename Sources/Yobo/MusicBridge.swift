@@ -22,8 +22,17 @@ actor MusicBridge: MusicProviding {
         guard !Task.isCancelled, !NSRunningApplication.runningApplications(withBundleIdentifier: player.bundleID).isEmpty else {
             return MusicSnapshot(player: player, access: .notRunning)
         }
-        if !requestPermission && !authorized(player) {
-            return MusicSnapshot(player: player, access: deniedPlayers.contains(player) ? .denied : .needsPermission)
+        if !authorized(player) {
+            guard requestPermission, !Task.isCancelled else {
+                return MusicSnapshot(player: player, access: deniedPlayers.contains(player) ? .denied : .needsPermission)
+            }
+            let target = NSAppleEventDescriptor(bundleIdentifier: player.bundleID)
+            let permission = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, true)
+            guard permission == noErr else {
+                deniedPlayers.insert(player)
+                return MusicSnapshot(player: player, access: .denied)
+            }
+            guard !Task.isCancelled else { return MusicSnapshot(player: player, access: .needsPermission) }
         }
         do {
             let script: NSAppleScript

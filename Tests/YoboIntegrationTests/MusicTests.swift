@@ -150,6 +150,40 @@ final class MusicTests: XCTestCase {
     }
 
     /**
+     * Verifies that an explicit connection protects its pending permission dialog.
+     *
+     * Hiding the music view releases dismissal protection immediately, and a
+     * cancelled native callback cannot restore a stale connection state.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports a stuck or unprotected authorization.
+     * @throws {Error} The asynchronous fixture wait is interrupted.
+     * @example
+     * swift test --filter testExplicitMusicConnectionProtectsPermissionDialog
+     */
+    @MainActor func testExplicitMusicConnectionProtectsPermissionDialog() async throws {
+        let provider = FixtureMusicProvider()
+        await provider.setSnapshot(MusicSnapshot(player: .spotify, access: .needsPermission))
+        let store = MusicStore(provider: provider, lyricProvider: FixtureLyricsProvider())
+        defer { store.stop() }
+        var protection: [Bool] = []
+        store.onConnectionPending = { protection.append($0) }
+        store.start()
+        try await Task.sleep(for: .milliseconds(20))
+        store.connect(.spotify)
+        XCTAssertEqual(protection, [true])
+        XCTAssertEqual(store.connecting, .spotify)
+        try await Task.sleep(for: .milliseconds(10))
+        store.stop()
+        XCTAssertEqual(protection, [true, false])
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertNil(store.connecting)
+        XCTAssertEqual(protection, [true, false])
+        let requests = await provider.requests
+        XCTAssertEqual(requests.filter { $0 }.count, 1)
+    }
+
+    /**
      * Verifies that delayed lyrics from a previous track cannot replace the new song.
      *
      * The old provider deliberately finishes after cancellation, reproducing a
@@ -272,6 +306,7 @@ private actor FixtureMusicProvider: MusicProviding {
      */
     func snapshot(for player: MusicPlayer, requestPermission: Bool) async -> MusicSnapshot {
         requests.append(requestPermission)
+        if requestPermission { try? await Task.sleep(for: .milliseconds(100)) }
         return snapshots[player] ?? MusicSnapshot(player: player, access: .notRunning)
     }
 

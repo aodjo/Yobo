@@ -185,6 +185,7 @@ final class YoboModel: ObservableObject {
             if url.startAccessingSecurityScopedResource() { accessedURLs.append(url) }
         }
         saveFiles()
+        music.onConnectionPending = { [weak self] pending in self?.onSuspendCollapse?(pending) }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
         }

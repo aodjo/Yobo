@@ -10,6 +10,7 @@ final class MusicStore: ObservableObject {
     @Published private(set) var commandPending = false
     @Published private(set) var connecting: MusicPlayer?
     @Published private(set) var error: String?
+    var onConnectionPending: ((Bool) -> Void)?
     private let provider: any MusicProviding
     private let lyricProvider: any MusicLyricsProviding
     private var preferred: MusicPlayer?
@@ -71,12 +72,14 @@ final class MusicStore: ObservableObject {
      *
      * In-flight responses are invalidated before cancellation. A late lyric,
      * artwork, or command result cannot replace the next screen's state.
+     * Pending authorization also releases outside-click dismissal protection.
      *
      * @returns {Void} No value; cached successful metadata remains available.
      * @example
      * music.stop()
      */
     func stop() {
+        let wasConnecting = connecting != nil
         observing = false
         epoch = UUID()
         mutation += 1
@@ -90,6 +93,7 @@ final class MusicStore: ObservableObject {
         connectionTask?.cancel(); connectionTask = nil
         commandPending = false
         connecting = nil
+        if wasConnecting { onConnectionPending?(false) }
     }
 
     /**
@@ -142,18 +146,20 @@ final class MusicStore: ObservableObject {
             return
         }
         let snapshot = snapshots.first { $0.player == player }
-        if NSRunningApplication.runningApplications(withBundleIdentifier: player.bundleID).isEmpty || (snapshot?.access == .ready && snapshot?.track == nil) {
+        if snapshot?.access == .notRunning || (snapshot?.access == .ready && snapshot?.track == nil) {
             if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: player.bundleID) { NSWorkspace.shared.open(url) }
             else { error = "\(player.title)을 찾을 수 없습니다." }
             return
         }
         let token = epoch
         connecting = player
+        onConnectionPending?(true)
         mutation += 1
         connectionTask = Task { [weak self, provider] in
             let snapshot = await provider.snapshot(for: player, requestPermission: true)
             guard let self, self.observing, self.epoch == token, !Task.isCancelled else { return }
             self.connecting = nil
+            self.onConnectionPending?(false)
             self.connectionTask = nil
             self.snapshots.removeAll { $0.player == player }
             self.snapshots.append(snapshot)

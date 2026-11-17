@@ -151,7 +151,7 @@ struct IslandView: View {
     private var expandedContent: some View {
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
-                if model.selected != .home { header }
+                if model.selected != .home && model.selected != .music { header }
                 ZStack(alignment: .top) {
                     utilityBody
                         .id(model.selected)
@@ -219,6 +219,8 @@ struct IslandView: View {
         case .dropfile: DropfileView(model: model)
         case .focus: FocusView(model: model)
         case .notes: NotesView(model: model)
+        case .music: MusicView(music: model.music, active: model.expanded,
+                               reducedMotion: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         }
     }
 

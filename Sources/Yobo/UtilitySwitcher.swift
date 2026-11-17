@@ -14,33 +14,28 @@ struct UtilitySwitcher: View {
         ZStack(alignment: .bottom) {
             Color.clear
             HStack(spacing: 10) {
-                ForEach([Utility.dropfile, .focus, .home, .notes], id: \.self) { utility in
-                    Button { model.select(utility) } label: {
-                        Image(systemName: utility.symbol)
+                HStack(spacing: 10) {
+                    ForEach([Utility.dropfile, .focus, .music], id: \.self) { utility in
+                        utilityButton(utility)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                utilityButton(.home)
+                HStack(spacing: 10) {
+                    utilityButton(.notes)
+                    Button { model.onOpenSettings?() } label: {
+                        Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 14, weight: .regular))
-                            .foregroundStyle(model.selected == utility ? Palette.accent : Palette.secondary)
-                            .scaleEffect(!reducedMotion && hoveredUtility == utility ? 1.08 : 1)
+                            .foregroundStyle(Palette.secondary)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(SoftButtonStyle())
-                    .onHover { inside in hoveredUtility = inside ? utility : nil }
-                    .help(utility.title)
-                    .accessibilityLabel(utility.title)
-                    .accessibilityAddTraits(model.selected == utility ? .isSelected : [])
-                    .accessibilityIdentifier("utility.\(utility.rawValue)")
+                    .help("설정")
+                    .accessibilityLabel("설정")
+                    .accessibilityIdentifier("settings.open")
                 }
-                Button { model.onOpenSettings?() } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 14, weight: .regular))
-                        .foregroundStyle(Palette.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(SoftButtonStyle())
-                .help("설정")
-                .accessibilityLabel("설정")
-                .accessibilityIdentifier("settings.open")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.bottom, 12)
             .opacity(model.navigationRevealed ? 1 : 0)
@@ -64,6 +59,31 @@ struct UtilitySwitcher: View {
             if dragging { hideNavigation() }
         }
         .onDisappear { dismissal?.cancel() }
+    }
+
+    /**
+     * Builds one utility icon while keeping Home centered between the side groups.
+     *
+     * @param {Utility} utility - The destination to select.
+     * @returns {some View} A compact icon with hover and accessibility feedback.
+     * @example
+     * utilityButton(.music)
+     */
+    private func utilityButton(_ utility: Utility) -> some View {
+        Button { model.select(utility) } label: {
+            Image(systemName: utility.symbol)
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(model.selected == utility ? Palette.accent : Palette.secondary)
+                .scaleEffect(!reducedMotion && hoveredUtility == utility ? 1.08 : 1)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SoftButtonStyle())
+        .onHover { inside in hoveredUtility = inside ? utility : nil }
+        .help(utility.title)
+        .accessibilityLabel(utility.title)
+        .accessibilityAddTraits(model.selected == utility ? .isSelected : [])
+        .accessibilityIdentifier("utility.\(utility.rawValue)")
     }
 
     /**

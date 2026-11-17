@@ -5,7 +5,7 @@ import ApplicationServices
 import YoboCore
 
 enum Utility: String, CaseIterable {
-    case home, dropfile, focus, notes
+    case home, dropfile, focus, notes, music
 
     var symbol: String {
         switch self {
@@ -13,6 +13,7 @@ enum Utility: String, CaseIterable {
         case .dropfile: return "tray.and.arrow.down"
         case .focus: return "timer"
         case .notes: return "note.text"
+        case .music: return "music.note"
         }
     }
     var title: String {
@@ -21,6 +22,7 @@ enum Utility: String, CaseIterable {
         case .dropfile: return "Dropfile"
         case .focus: return "Focus"
         case .notes: return "Quick Note"
+        case .music: return "Music"
         }
     }
     var height: CGFloat {
@@ -29,6 +31,7 @@ enum Utility: String, CaseIterable {
         case .dropfile: return 176
         case .focus: return 172
         case .notes: return 172
+        case .music: return 192
         }
     }
 }
@@ -76,6 +79,7 @@ struct FileReference: Identifiable, Codable {
 
 @MainActor
 final class YoboModel: ObservableObject {
+    let music: MusicStore
     static let navigationRevealHeight: CGFloat = 32 /** Additional bottom space revealed for the horizontal utility icons. */
     @Published var expanded = false {
         didSet {
@@ -153,10 +157,12 @@ final class YoboModel: ObservableObject {
      *
      * @param {UserDefaults} [defaults=.standard] - The local preferences store.
      * @param {AIResponding} [aiClient=CodexClient()] - The authenticated AI transport.
+     * @param {MusicStore?} [musicStore=nil] - An optional store for observing native players.
      * @example
      * let model = YoboModel()
      */
-    init(defaults: UserDefaults = .standard, aiClient: any AIResponding = CodexClient()) {
+    init(defaults: UserDefaults = .standard, aiClient: any AIResponding = CodexClient(), musicStore: MusicStore? = nil) {
+        self.music = musicStore ?? MusicStore()
         self.defaults = defaults
         self.aiClient = aiClient
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home
@@ -192,6 +198,7 @@ final class YoboModel: ObservableObject {
      * model.shutdown()
      */
     func shutdown() {
+        music.stop()
         aiRequestID = nil
         aiTask?.cancel()
         aiTask = nil

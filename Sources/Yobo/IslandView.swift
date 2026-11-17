@@ -80,6 +80,9 @@ struct IslandView: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .background(alignment: .bottom) {
                     IslandGlow().frame(height: min(geometry.size.height, 72))
+                        .opacity(model.expanded ? 1 : 0)
+                        .animation(.easeOut(duration: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.16),
+                                   value: model.expanded)
                 }
                 .overlay(alignment: .top) {
                     expandedContent

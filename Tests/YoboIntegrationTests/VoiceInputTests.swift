@@ -32,7 +32,7 @@ final class VoiceInputTests: XCTestCase {
     /**
      * Verifies that native typing stops dictation without losing the first character.
      *
-     * The production editor remains mounted while the waveform disappears. Late
+     * The production editor remains mounted while the glow settles. Late
      * recognition results must not overwrite the user's correction.
      *
      * @returns {Void} No value; XCTest reports lost text or continued capture.
@@ -157,6 +157,121 @@ final class VoiceInputTests: XCTestCase {
     }
 
     /**
+     * Verifies that a final recognition result sends exactly one complete question.
+     *
+     * Final events without speech must not send saved drafts. Duplicate callbacks
+     * after submission cannot create another request or overwrite the answer.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports missing or duplicate AI requests.
+     * @throws {Error} The asynchronous test wait is interrupted.
+     * @example
+     * swift test --filter testFinalSpeechAutomaticallySubmitsOnce
+     */
+    @MainActor func testFinalSpeechAutomaticallySubmitsOnce() async throws {
+        let suite = "dev.aodjo.Yobo.voice-tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let voice = TestVoiceInput()
+        let client = VoiceAIClient()
+        let model = YoboModel(defaults: defaults, aiClient: client, voiceInput: voice)
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.expanded = true
+        model.aiDraft = "기존 초안"
+        model.beginVoiceInput()
+        voice.onFinished?()
+        XCTAssertFalse(model.isAskingAI)
+        voice.onTranscript?("오늘")
+        voice.onTranscript?("오늘 날씨 알려줘")
+        voice.onFinished?()
+        XCTAssertTrue(model.isAskingAI)
+        XCTAssertFalse(voice.capturing)
+        voice.onFinished?()
+        voice.onTranscript?("늦은 결과")
+        try await Task.sleep(for: .milliseconds(80))
+        let requests = await client.questions
+        XCTAssertEqual(requests, ["기존 초안 오늘 날씨 알려줘"])
+        XCTAssertEqual(model.aiAnswer, "음성 질문을 받았습니다.")
+        XCTAssertTrue(model.aiAnswerPresented)
+        XCTAssertTrue(model.aiDraft.isEmpty)
+    }
+
+    /**
+     * Verifies automatic submission after silence without a recognizer final event.
+     *
+     * Continuing audio extends the deadline, and repeated identical partial
+     * results do not indefinitely postpone a completed utterance.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports premature or missing submission.
+     * @throws {Error} The asynchronous test wait is interrupted.
+     * @example
+     * swift test --filter testSilenceAutomaticallySubmitsAfterSpeech
+     */
+    @MainActor func testSilenceAutomaticallySubmitsAfterSpeech() async throws {
+        let suite = "dev.aodjo.Yobo.voice-tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let voice = TestVoiceInput()
+        let client = VoiceAIClient()
+        let model = YoboModel(defaults: defaults, aiClient: client, voiceInput: voice)
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.expanded = true
+        model.beginVoiceInput()
+        voice.onLevel?(1)
+        voice.onTranscript?("  ")
+        try await Task.sleep(for: .milliseconds(1500))
+        let silentQuestions = await client.questions
+        XCTAssertTrue(silentQuestions.isEmpty)
+        voice.onTranscript?("일정 알려줘")
+        try await Task.sleep(for: .milliseconds(1000))
+        voice.onLevel?(0.8)
+        voice.onLevel?(0)
+        try await Task.sleep(for: .milliseconds(600))
+        let prematureQuestions = await client.questions
+        XCTAssertTrue(prematureQuestions.isEmpty)
+        voice.onTranscript?("일정 알려줘")
+        try await Task.sleep(for: .milliseconds(1000))
+        let questions = await client.questions
+        XCTAssertEqual(questions, ["일정 알려줘"])
+        XCTAssertFalse(voice.capturing)
+    }
+
+    /**
+     * Verifies that leaving dictation cancels a pending automatic submission.
+     *
+     * Keyboard edits, closing, and capture failures retain the recognized text
+     * without sending it later, even if a stale final callback follows.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports unintended background requests.
+     * @throws {Error} The asynchronous test wait is interrupted.
+     * @example
+     * swift test --filter testLeavingVoiceCancelsAutomaticSubmission
+     */
+    @MainActor func testLeavingVoiceCancelsAutomaticSubmission() async throws {
+        for action in ["typing", "closing", "failure"] {
+            let suite = "dev.aodjo.Yobo.voice-tests.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            let voice = TestVoiceInput()
+            let client = VoiceAIClient()
+            let model = YoboModel(defaults: defaults, aiClient: client, voiceInput: voice)
+            defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+            model.expanded = true
+            model.beginVoiceInput()
+            voice.onTranscript?("보존할 말")
+            switch action {
+            case "typing": model.beginComposing(); model.aiDraft += " 수정"
+            case "closing": model.expanded = false
+            default: voice.onState?(.unavailable)
+            }
+            voice.onFinished?()
+            try await Task.sleep(for: .milliseconds(1550))
+            let questions = await client.questions
+            XCTAssertTrue(questions.isEmpty, action)
+            XCTAssertEqual(model.aiDraft, action == "typing" ? "보존할 말 수정" : "보존할 말")
+        }
+    }
+
+    /**
      * Finds the production draft editor inside the native island hierarchy.
      *
      * @param {NSView} view - The native subtree to inspect.
@@ -173,11 +288,30 @@ final class VoiceInputTests: XCTestCase {
     }
 }
 
+private actor VoiceAIClient: AIResponding {
+    private(set) var questions: [String] = []
+
+    /**
+     * Records automatic voice submissions without using a live AI account.
+     *
+     * @async
+     * @param {AIMessage[]} conversation - The submitted conversation.
+     * @returns {String} A fixed reply for observing the production request lifecycle.
+     * @example
+     * let reply = await client.answer(to: messages)
+     */
+    func answer(to conversation: [AIMessage]) async -> String {
+        questions.append(conversation.last?.content ?? "")
+        return "음성 질문을 받았습니다."
+    }
+}
+
 @MainActor
 private final class TestVoiceInput: VoiceInputProviding {
     var onState: ((VoiceInputState) -> Void)?
     var onLevel: ((Double) -> Void)?
     var onTranscript: ((String) -> Void)?
+    var onFinished: (() -> Void)?
     var startState: VoiceInputState
     private(set) var starts = 0
     private(set) var capturing = false

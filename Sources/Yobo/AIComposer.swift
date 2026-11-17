@@ -4,11 +4,10 @@ import SwiftUI
 struct AIComposerHome: View {
     @ObservedObject var model: YoboModel
 
-    private var engaged: Bool { model.composing || model.aiAnswerPresented || model.voicePresented }
+    private var engaged: Bool { model.composing || model.aiAnswerPresented }
 
     private var title: String {
         if model.isAskingAI { return "생각 중…" }
-        if model.voicePresented { return model.voiceState == .listening ? "듣는 중" : "마이크" }
         return "AI 메시지"
     }
 
@@ -18,6 +17,7 @@ struct AIComposerHome: View {
                 .scaleEffect(engaged ? 1 : 3)
                 .position(x: engaged ? 10 : geometry.size.width / 2,
                           y: engaged ? 24 : Utility.home.height / 2)
+                .opacity(model.voicePresented ? 0 : 1)
                 .animation(.easeOut(duration: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.08 : 0.22),
                            value: engaged)
             HStack {
@@ -35,7 +35,7 @@ struct AIComposerHome: View {
                     .help("질문 취소")
                     .accessibilityLabel("AI 질문 취소")
                 }
-                if model.composing || (model.voicePresented && !model.aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                if model.composing {
                     Button { model.submitAIQuestion() } label: {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.system(size: 17)).foregroundStyle(Palette.accent)
@@ -54,7 +54,6 @@ struct AIComposerHome: View {
             .accessibilityHidden(!engaged)
             if model.voicePresented {
                 VoiceInputView(model: model)
-                    .padding(.top, 54)
                     .transition(.opacity)
             }
             if model.aiAnswerPresented {

@@ -135,6 +135,11 @@ final class YoboModel: ObservableObject {
     private let aiClient: any AIResponding
     private let voiceInput: any VoiceInputProviding
     private var voiceBaseDraft = ""
+    private var voiceHasTranscript = false
+    private var voiceLastActivity = ContinuousClock.now
+    private var voiceSubmitTask: Task<Void, Never>?
+    private static let voiceActivityThreshold = 0.32 /** Audio louder than approximately -44 dBFS extends the utterance deadline. */
+    private static let voiceSilenceInterval: Duration = .milliseconds(1400) /** A short pause ends an utterance while allowing normal pauses between words. */
     private var aiTask: Task<Void, Never>?
     private var aiRequestID: UUID?
     private var aiConversation: [AIMessage] = []
@@ -191,13 +196,20 @@ final class YoboModel: ObservableObject {
         self.voiceInput.onLevel = { [weak self] level in
             guard let self, self.voicePresented, self.voiceState == .listening else { return }
             self.voiceLevel = self.voiceLevel * 0.65 + min(1, max(0, level.isFinite ? level : 0)) * 0.35
+            if level.isFinite && level > Self.voiceActivityThreshold { self.voiceLastActivity = .now }
         }
         self.voiceInput.onTranscript = { [weak self] transcript in
             guard let self, self.expanded, self.selected == .home, self.voicePresented,
-                  self.voiceState == .listening, !self.composing, !transcript.isEmpty else { return }
+                  self.voiceState == .listening, !self.composing,
+                  !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             let separator = self.voiceBaseDraft.isEmpty || self.voiceBaseDraft.last?.isWhitespace == true ? "" : " "
-            self.aiDraft = self.voiceBaseDraft + separator + transcript
+            let draft = self.voiceBaseDraft + separator + transcript
+            if self.aiDraft != draft || !self.voiceHasTranscript { self.voiceLastActivity = .now }
+            self.aiDraft = draft
+            self.voiceHasTranscript = true
+            self.scheduleVoiceSubmission()
         }
+        self.voiceInput.onFinished = { [weak self] in self?.finishVoiceUtterance() }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
@@ -398,7 +410,8 @@ final class YoboModel: ObservableObject {
      * Starts dictation while retaining text already present in the draft.
      *
      * Each partial transcript replaces only this dictation segment. It is not
-     * appended repeatedly or sent to the AI before the user submits it.
+     * appended repeatedly. A final recognition result or a pause after speech
+     * submits the completed utterance automatically.
      *
      * @returns {Void} No value; the voice service publishes permission and audio states.
      * @example
@@ -428,11 +441,56 @@ final class YoboModel: ObservableObject {
      * model.stopVoiceInput()
      */
     func stopVoiceInput(hide: Bool = true) {
+        voiceSubmitTask?.cancel()
+        voiceSubmitTask = nil
+        voiceHasTranscript = false
         guard voicePresented || voiceState != .idle || voiceLevel != 0 else { return }
         voiceInput.stop()
         receiveVoiceState(.idle)
         voiceLevel = 0
         if hide { voicePresented = false }
+    }
+
+    /**
+     * Waits for silence after a nonempty recognition result before sending it.
+     *
+     * Audio activity and revised words extend the deadline. Cancellation on
+     * typing, closing, or a capture failure prevents a stale automatic send.
+     *
+     * @returns {Void} No value; one pending task observes the current utterance.
+     * @example
+     * scheduleVoiceSubmission()
+     */
+    private func scheduleVoiceSubmission() {
+        guard voiceSubmitTask == nil else { return }
+        voiceSubmitTask = Task { [weak self] in
+            var remaining = Self.voiceSilenceInterval
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: remaining) } catch { return }
+                guard let self, self.voiceState == .listening else { return }
+                remaining = Self.voiceSilenceInterval - self.voiceLastActivity.duration(to: .now)
+                if remaining <= .zero {
+                    self.finishVoiceUtterance()
+                    return
+                }
+            }
+        }
+    }
+
+    /**
+     * Sends a recognized utterance once, stopping capture before the AI request.
+     *
+     * Final callbacks without recognized speech and callbacks arriving after a
+     * keyboard edit or a closed island are ignored. Saved drafts alone never send.
+     *
+     * @returns {Void} No value; accepted speech uses the existing AI transport.
+     * @example
+     * finishVoiceUtterance()
+     */
+    private func finishVoiceUtterance() {
+        guard expanded, selected == .home, voicePresented, voiceState == .listening,
+              voiceHasTranscript, !composing, !isAskingAI else { return }
+        submitAIQuestion()
     }
 
     /**
@@ -462,7 +520,12 @@ final class YoboModel: ObservableObject {
         guard voiceState != state else { return }
         let wasRequesting = voiceState == .requestingPermission
         voiceState = state
-        if state != .listening { voiceLevel = 0 }
+        if state != .listening {
+            voiceLevel = 0
+            voiceSubmitTask?.cancel()
+            voiceSubmitTask = nil
+            voiceHasTranscript = false
+        }
         if wasRequesting != (state == .requestingPermission) { onSuspendCollapse?(state == .requestingPermission) }
     }
 

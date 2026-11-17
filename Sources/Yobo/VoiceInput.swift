@@ -22,6 +22,7 @@ protocol VoiceInputProviding: AnyObject {
     var onState: ((VoiceInputState) -> Void)? { get set }
     var onLevel: ((Double) -> Void)? { get set }
     var onTranscript: ((String) -> Void)? { get set }
+    var onFinished: (() -> Void)? { get set }
 
     /**
      * Starts a user-requested microphone and recognition session.
@@ -47,6 +48,7 @@ final class VoiceInput: VoiceInputProviding {
     var onState: ((VoiceInputState) -> Void)?
     var onLevel: ((Double) -> Void)?
     var onTranscript: ((String) -> Void)?
+    var onFinished: (() -> Void)?
     private var engine: AVAudioEngine?
     private var recognition: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?
@@ -154,6 +156,8 @@ final class VoiceInput: VoiceInputProviding {
             Task { @MainActor [weak self] in
                 guard let self, self.session == identifier else { return }
                 if let transcript, !transcript.isEmpty { self.onTranscript?(transcript) }
+                if finished && !failed { self.onFinished?() }
+                guard self.session == identifier else { return }
                 if finished || failed {
                     self.stop()
                     if failed && transcript == nil { self.onState?(.unavailable) }
@@ -179,10 +183,10 @@ final class VoiceInput: VoiceInputProviding {
     }
 
     /**
-     * Converts actual microphone energy into a bounded waveform amplitude.
+     * Converts actual microphone energy into a bounded glow amplitude.
      *
      * The decibel floor suppresses quiet device noise. Empty, silent, and invalid
-     * samples produce zero rather than non-finite geometry in the waveform.
+     * samples produce zero rather than non-finite geometry in the glow.
      *
      * @param {AVAudioPCMBuffer} buffer - A real input tap's PCM samples.
      * @returns {Double} A normalized amplitude between zero and one.

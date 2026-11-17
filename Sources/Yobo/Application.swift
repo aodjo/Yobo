@@ -212,17 +212,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /**
      * Computes the panel's physical notch clearance and display attachment point.
      *
-     * The main display is retained while it exists, preventing the panel from
-     * unexpectedly jumping between monitors when application focus changes.
+     * An active built-in display takes priority, including after the laptop lid
+     * reopens. Otherwise the previous active external display is retained so
+     * application focus changes cannot move the island between monitors.
      *
      * @returns {Void} No value.
      * @example
      * configureScreen()
      */
     private func configureScreen() {
-        if let current = screen, let retained = NSScreen.screens.first(where: { $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 == current.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 }) {
-            screen = retained
-        } else { screen = NSScreen.main ?? NSScreen.screens.first }
+        screen = IslandScreenSelection.preferredScreen(in: NSScreen.screens, retaining: screen, main: NSScreen.main)
         guard let screen else { return }
         let inset = screen.safeAreaInsets.top
         let notch = max(0, screen.frame.width - (screen.auxiliaryTopLeftArea?.width ?? screen.frame.width) - (screen.auxiliaryTopRightArea?.width ?? 0))

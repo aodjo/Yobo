@@ -28,27 +28,7 @@ struct AIComposerHome: View {
                     .buttonStyle(SoftButtonStyle())
                     .help("질문 취소")
                     .accessibilityLabel("AI 질문 취소")
-                } else if model.composing && (!model.aiAnswer.isEmpty || model.aiError != nil) {
-                    Button { model.showAIAnswer() } label: {
-                        Image(systemName: "bubble.left").font(.system(size: 12)).frame(width: 28, height: 28)
-                    }
-                    .buttonStyle(SoftButtonStyle())
-                    .help("최근 답변")
-                    .accessibilityLabel("최근 AI 답변 보기")
                 }
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(model.aiAnswerPresented ? model.aiAnswer : model.aiDraft, forType: .string)
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.secondary)
-                        .frame(width: 28, height: 28)
-                }
-                .buttonStyle(SoftButtonStyle())
-                .disabled(model.aiAnswerPresented ? model.aiAnswer.isEmpty : model.aiDraft.isEmpty)
-                .help(model.aiAnswerPresented ? "답변 복사" : "문장 복사")
-                .accessibilityLabel(model.aiAnswerPresented ? "AI 답변 복사" : "AI 메시지 복사")
                 if model.composing {
                     Button { model.submitAIQuestion() } label: {
                         Image(systemName: "arrow.up.circle.fill")

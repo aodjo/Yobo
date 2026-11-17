@@ -305,18 +305,6 @@ final class YoboModel: ObservableObject {
     }
 
     /**
-     * Reopens the most recent answer while preserving any unfinished next question.
-     *
-     * @returns {Void} No value; the native draft remains available when typing resumes.
-     * @example
-     * model.showAIAnswer()
-     */
-    func showAIAnswer() {
-        composing = false
-        aiAnswerPresented = true
-    }
-
-    /**
      * Updates real time, permission status, and one-time timer completion feedback.
      *
      * @returns {Void} No value.

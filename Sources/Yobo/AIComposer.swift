@@ -90,6 +90,7 @@ struct AIComposerEditor: NSViewRepresentable {
     var onBegin: () -> Void
     var onDismiss: () -> Void
     var onSubmit: () -> Void = {}
+    var onEmpty: () -> Void = {}
 
     /**
      * Creates the delegate that synchronizes the AI draft with local storage.
@@ -98,7 +99,7 @@ struct AIComposerEditor: NSViewRepresentable {
      * @example
      * AIComposerEditor(text: $draft, presented: true, wantsFocus: true, onBegin: {}, onDismiss: {})
      */
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text, onEmpty: onEmpty) }
 
     /**
      * Creates a native multiline input receiver that remains mounted between utilities.
@@ -160,6 +161,7 @@ struct AIComposerEditor: NSViewRepresentable {
      */
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.text = $text
+        context.coordinator.onEmpty = onEmpty
         guard let editor = scroll.documentView as? AIComposerTextView else { return }
         editor.onBegin = onBegin
         editor.onDismiss = onDismiss
@@ -177,18 +179,26 @@ struct AIComposerEditor: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>
         var updatingBinding = false
+        var onEmpty: () -> Void
 
         /**
          * Retains the AI draft binding independently of the note editor.
          *
          * @param {Binding<String>} text - The locally persisted AI draft.
+         * @param {() -> Void} onEmpty - The callback for a completed empty native edit.
          * @example
-         * let coordinator = Coordinator(text: $draft)
+         * let coordinator = Coordinator(text: $draft, onEmpty: {})
          */
-        init(text: Binding<String>) { self.text = text }
+        init(text: Binding<String>, onEmpty: @escaping () -> Void) {
+            self.text = text
+            self.onEmpty = onEmpty
+        }
 
         /**
          * Saves native edits while leaving marked-text ownership with the input method.
+         *
+         * Empty-state checks run after the native edit finishes and inspect current
+         * marked text, so a provisional blank does not dismiss an active input method.
          *
          * @param {Notification} notification - The native text-change notification.
          * @returns {Void} No value; the binding persists the current draft.
@@ -200,6 +210,11 @@ struct AIComposerEditor: NSViewRepresentable {
             updatingBinding = true
             defer { updatingBinding = false }
             text.wrappedValue = editor.string
+            DispatchQueue.main.async { [weak self, weak editor] in
+                guard let editor, !editor.hasMarkedText(),
+                      editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                self?.onEmpty()
+            }
         }
     }
 }
@@ -357,6 +372,21 @@ final class AIComposerTextView: NSTextView {
     }
 
     /**
+     * Rechecks an empty draft after the input method finishes its marked text.
+     *
+     * Removing the final composed character may finish without another ordinary
+     * edit notification. The native delegate must still update the empty state.
+     *
+     * @returns {Void} No value; nonempty compositions keep their normal behavior.
+     * @example
+     * editor.unmarkText()
+     */
+    override func unmarkText() {
+        super.unmarkText()
+        if string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { didChangeText() }
+    }
+
+    /**
      * Lets the input method cancel composition before dismissing the draft UI.
      *
      * With no marked text, Escape returns to the eyes or collapses an idle island
@@ -389,6 +419,7 @@ final class AIComposerTextView: NSTextView {
         guard let undoManager, undoManager.canUndo else { return }
         undoManager.undo()
         didChangeText()
+        if !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { onBegin() }
     }
 
     /**
@@ -403,5 +434,6 @@ final class AIComposerTextView: NSTextView {
         guard let undoManager, undoManager.canRedo else { return }
         undoManager.redo()
         didChangeText()
+        if !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { onBegin() }
     }
 }

@@ -200,8 +200,9 @@ struct IslandView: View {
                              },
                              onSubmit: {
                                  if model.composing || model.voicePresented { model.submitAIQuestion() }
-                                 else if !model.isAskingAI { model.beginComposing() }
-                             })
+                                 else if !model.isAskingAI && !model.aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { model.beginComposing() }
+                             },
+                             onEmpty: model.finishEmptyDraft)
                 .frame(height: 78)
                 .padding(.horizontal, 27)
                 .padding(.top, 50)

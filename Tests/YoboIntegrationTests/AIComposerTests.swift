@@ -4,6 +4,105 @@ import XCTest
 
 final class AIComposerTests: XCTestCase {
     /**
+     * Verifies that clearing the native editor restores Home and undo resumes editing.
+     *
+     * The editor must remain mounted after becoming invisible so the next key and
+     * the native undo history keep working without restarting microphone capture.
+     *
+     * @returns {Void} No value; XCTest reports stale modes or lost restored text.
+     * @throws {Error} The production editor cannot be found.
+     * @example
+     * swift test --filter testClearingDraftRestoresEyesAndUndoResumesTyping
+     */
+    @MainActor func testClearingDraftRestoresEyesAndUndoResumesTyping() throws {
+        let suite = "dev.aodjo.Yobo.composer-tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults)
+        let (window, editor) = try makeEditor(model: model)
+        defer { window.close(); model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        editor.insertText("안녕", replacementRange: NSRange(location: NSNotFound, length: 0))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        editor.breakUndoCoalescing()
+        editor.selectAll(nil)
+        editor.deleteBackward(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(model.aiDraft, "")
+        XCTAssertFalse(model.composing)
+        XCTAssertFalse(model.voicePresented)
+        XCTAssertFalse(model.aiAnswerPresented)
+        XCTAssertTrue(findEditor(in: window.contentView!) === editor)
+        XCTAssertTrue(NSApp.sendAction(#selector(AIComposerTextView.undo(_:)), to: editor, from: nil))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(model.aiDraft, "안녕")
+        XCTAssertTrue(model.composing)
+        XCTAssertTrue(NSApp.sendAction(#selector(AIComposerTextView.redo(_:)), to: editor, from: nil))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(model.aiDraft, "")
+        XCTAssertFalse(model.composing)
+        editor.insertText("다시", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(model.aiDraft, "다시")
+        XCTAssertTrue(model.composing)
+    }
+
+    /**
+     * Verifies that provisional blank text remains editable until composition ends.
+     *
+     * A whitespace-only committed draft returns to the eyes, including after an
+     * input method unmarks text without producing another ordinary edit event.
+     *
+     * @returns {Void} No value; XCTest reports premature dismissal or a stuck blank editor.
+     * @throws {Error} The production editor cannot be found.
+     * @example
+     * swift test --filter testBlankMarkedTextWaitsForCompositionToFinish
+     */
+    @MainActor func testBlankMarkedTextWaitsForCompositionToFinish() throws {
+        let suite = "dev.aodjo.Yobo.composer-tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults)
+        let (window, editor) = try makeEditor(model: model)
+        defer { window.close(); model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        editor.setMarkedText(" ", selectedRange: NSRange(location: 1, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(editor.hasMarkedText())
+        XCTAssertTrue(model.composing)
+        editor.unmarkText()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertFalse(editor.hasMarkedText())
+        XCTAssertFalse(model.composing)
+        XCTAssertFalse(model.voicePresented)
+    }
+
+    /**
+     * Verifies that clearing a submitted draft does not dismiss the AI answer.
+     *
+     * The production Return callback empties the editor as part of submission.
+     * That external update must not be treated as deleting the last typed character.
+     *
+     * @returns {Void} No value; XCTest reports a hidden reply after submission.
+     * @throws {Error} The production editor cannot be found.
+     * @example
+     * swift test --filter testSubmissionKeepsAnswerVisibleAfterDraftClear
+     */
+    @MainActor func testSubmissionKeepsAnswerVisibleAfterDraftClear() throws {
+        let suite = "dev.aodjo.Yobo.composer-tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, aiClient: ComposerReplyClient())
+        let (window, editor) = try makeEditor(model: model)
+        defer { window.close(); model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        editor.insertText("질문", replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertNewline(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(model.aiDraft, "")
+        XCTAssertFalse(model.composing)
+        XCTAssertTrue(model.aiAnswerPresented)
+        XCTAssertEqual(model.aiAnswer, "테스트 답변")
+    }
+
+    /**
      * Verifies first-character capture through the actual mounted native editor.
      *
      * Typing from a non-text utility must reveal Home without replacing the input
@@ -182,4 +281,17 @@ final class AIComposerTests: XCTestCase {
         }
         return nil
     }
+}
+
+private struct ComposerReplyClient: AIResponding {
+    /**
+     * Returns an immediate test-only reply without using a live AI account.
+     *
+     * @async
+     * @param {AIMessage[]} conversation - The submitted test conversation.
+     * @returns {String} The response used to verify draft-clear lifecycle behavior.
+     * @example
+     * let reply = try await client.answer(to: messages)
+     */
+    func answer(to conversation: [AIMessage]) async throws -> String { "테스트 답변" }
 }

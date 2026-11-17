@@ -174,7 +174,7 @@ final class YoboModel: ObservableObject {
         doubleTapInterval = defaults.object(forKey: "doubleTapInterval") as? Double ?? 0.32
         reduceMotion = defaults.bool(forKey: "reduceMotion")
         focus = defaults.data(forKey: "focusClock").flatMap { try? JSONDecoder().decode(FocusClock.self, from: $0) } ?? FocusClock()
-        composing = !aiDraft.isEmpty
+        composing = !aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let saved = defaults.data(forKey: "dropfileItems").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) }
         let oldFolders = defaults.data(forKey: "pinnedFolders").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
         let oldFiles = defaults.data(forKey: "shelfFiles").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
@@ -259,8 +259,8 @@ final class YoboModel: ObservableObject {
     /**
      * Returns to the eyes-only home without discarding the AI draft.
      *
-     * Further native typing resumes the retained draft. Empty drafts remain in
-     * editing mode until explicitly dismissed, avoiding flicker during composition.
+     * Further native typing resumes the retained draft. Completed empty edits
+     * return here after the native input method finishes its marked text.
      *
      * @returns {Void} No value; no message is sent or note content changed.
      * @example
@@ -272,6 +272,22 @@ final class YoboModel: ObservableObject {
             composing = false
             aiAnswerPresented = false
         }
+    }
+
+    /**
+     * Restores the eyes-only home after a completed native edit empties the draft.
+     *
+     * Only the active text composer is dismissed. Clearing the draft while sending
+     * a question must not hide its pending or completed answer or restart the mic.
+     *
+     * @returns {Void} No value; nonempty drafts and other home modes are retained.
+     * @example
+     * model.finishEmptyDraft()
+     */
+    func finishEmptyDraft() {
+        guard selected == .home, composing,
+              aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        endComposing()
     }
 
     /**

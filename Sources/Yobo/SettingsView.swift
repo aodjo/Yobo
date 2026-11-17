@@ -162,19 +162,6 @@ struct SettingsView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
-                sectionTitle("입력")
-                settingsGroup {
-                    HStack {
-                        Text("음성 입력")
-                        Spacer()
-                        Toggle("음성 입력", isOn: $model.voiceInputEnabled)
-                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                            .accessibilityIdentifier("settings.voiceInputEnabled")
-                    }
-                    .padding(16)
-                }
-            }
-            VStack(alignment: .leading, spacing: 8) {
                 sectionTitle("권한")
                 settingsGroup {
                     HStack(spacing: 14) {

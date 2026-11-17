@@ -50,10 +50,6 @@ struct YoboMark: View {
 }
 
 struct IslandGlow: View {
-    var level: Double = 0
-    var listening = false
-    var reducedMotion = false
-
     var body: some View {
         LinearGradient(colors: [
             Color(red: 0.0, green: 0.45, blue: 0.62),
@@ -61,43 +57,12 @@ struct IslandGlow: View {
             Color(red: 0.38, green: 0.14, blue: 0.67)
         ], startPoint: .leading, endPoint: .trailing)
         .mask {
-            ZStack {
-                LinearGradient(stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black.opacity(0.1), location: 0.24),
-                    .init(color: .black.opacity(0.55), location: 0.66),
-                    .init(color: .black, location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-                .opacity(listening ? 0.35 : 1)
-                .animation(.easeOut(duration: reducedMotion ? 0 : 0.3), value: listening)
-                TimelineView(.animation(minimumInterval: 1 / 30, paused: !listening || reducedMotion)) { timeline in
-                    Canvas { context, size in
-                        let time = reducedMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-                        let amplitude = min(1, max(0, level.isFinite ? level : 0))
-                        context.addFilter(.blur(radius: 9))
-                        for layer in 0..<3 {
-                            let layerIndex = Double(layer)
-                            let phase = time * (1.4 + layerIndex * 0.2) - layerIndex * 1.6
-                            let baseline = Double(size.height) * (0.55 + layerIndex * 0.1)
-                            var wave = Path()
-                            wave.move(to: CGPoint(x: 0, y: size.height + 20))
-                            for step in 0...96 {
-                                let position = Double(step) / 96
-                                let envelope = sin(position * .pi)
-                                let swell = sin(position * Double.pi * 3 - phase)
-                                let displacement = envelope * (8 + amplitude * 28) * (0.6 + swell * 0.4)
-                                let height = baseline - displacement
-                                wave.addLine(to: CGPoint(x: position * size.width, y: height))
-                            }
-                            wave.addLine(to: CGPoint(x: size.width, y: size.height + 20))
-                            wave.closeSubpath()
-                            context.fill(wave, with: .color(.white.opacity(0.6)))
-                        }
-                    }
-                }
-                .opacity(listening ? 1 : 0)
-                .animation(.easeOut(duration: reducedMotion ? 0 : 0.3), value: listening)
-            }
+            LinearGradient(stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .black.opacity(0.1), location: 0.24),
+                .init(color: .black.opacity(0.55), location: 0.66),
+                .init(color: .black, location: 1)
+            ], startPoint: .top, endPoint: .bottom)
         }
         .opacity(0.72)
         .allowsHitTesting(false)
@@ -114,9 +79,7 @@ struct IslandView: View {
             Color.clear
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .background(alignment: .bottom) {
-                    IslandGlow(level: model.voiceLevel,
-                               listening: model.expanded && model.voiceState == .listening,
-                               reducedMotion: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                    IslandGlow()
                         .frame(height: min(geometry.size.height, 72))
                         .opacity(model.expanded ? 1 : 0)
                         .animation(.easeOut(duration: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.16),
@@ -233,11 +196,11 @@ struct IslandView: View {
                              wantsFocus: model.expanded && model.selected != .notes,
                              onBegin: model.beginComposing,
                              onDismiss: {
-                                 if model.selected == .home && (model.composing || model.aiAnswerPresented || model.voicePresented) { model.endComposing() }
+                                 if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.endComposing() }
                                  else { model.onToggle?() }
                              },
                              onSubmit: {
-                                 if model.composing || model.voicePresented { model.submitAIQuestion() }
+                                 if model.composing { model.submitAIQuestion() }
                                  else if !model.isAskingAI && !model.aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { model.beginComposing() }
                              },
                              onEmpty: model.finishEmptyDraft)

@@ -7,7 +7,7 @@ final class AIComposerTests: XCTestCase {
      * Verifies that clearing the native editor restores Home and undo resumes editing.
      *
      * The editor must remain mounted after becoming invisible so the next key and
-     * the native undo history keep working without restarting microphone capture.
+     * the native undo history keep working after returning to the eyes.
      *
      * @returns {Void} No value; XCTest reports stale modes or lost restored text.
      * @throws {Error} The production editor cannot be found.
@@ -29,7 +29,6 @@ final class AIComposerTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertEqual(model.aiDraft, "")
         XCTAssertFalse(model.composing)
-        XCTAssertFalse(model.voicePresented)
         XCTAssertFalse(model.aiAnswerPresented)
         XCTAssertTrue(findEditor(in: window.contentView!) === editor)
         XCTAssertTrue(NSApp.sendAction(#selector(AIComposerTextView.undo(_:)), to: editor, from: nil))
@@ -72,7 +71,6 @@ final class AIComposerTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertFalse(editor.hasMarkedText())
         XCTAssertFalse(model.composing)
-        XCTAssertFalse(model.voicePresented)
     }
 
     /**

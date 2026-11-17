@@ -17,7 +17,6 @@ struct AIComposerHome: View {
                 .scaleEffect(engaged ? 1 : 3)
                 .position(x: engaged ? 10 : geometry.size.width / 2,
                           y: engaged ? 24 : Utility.home.height / 2)
-                .opacity(model.voicePresented ? 0 : 1)
                 .animation(.easeOut(duration: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.08 : 0.22),
                            value: engaged)
             HStack {
@@ -52,10 +51,6 @@ struct AIComposerHome: View {
             .opacity(engaged ? 1 : 0)
             .allowsHitTesting(engaged)
             .accessibilityHidden(!engaged)
-            if model.voicePresented {
-                VoiceInputView(model: model)
-                    .transition(.opacity)
-            }
             if model.aiAnswerPresented {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 9) {
@@ -77,7 +72,6 @@ struct AIComposerHome: View {
             }
         }
         .frame(height: Utility.home.height)
-        .animation(.easeOut(duration: model.reduceMotion ? 0.08 : 0.18), value: model.voicePresented)
         .accessibilityLabel(engaged ? "Yobo AI" : "Yobo 홈")
     }
 }

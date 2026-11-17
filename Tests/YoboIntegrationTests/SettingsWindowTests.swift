@@ -4,6 +4,26 @@ import XCTest
 
 final class SettingsWindowTests: XCTestCase {
     /**
+     * Verifies that the packaged application no longer declares audio permissions.
+     *
+     * The build script copies this manifest into the app bundle. Removing both
+     * usage declarations prevents the removed feature from returning unnoticed.
+     *
+     * @returns {Void} No value; XCTest reports retained microphone or speech declarations.
+     * @throws {Error} The manifest cannot be read or decoded as a property list.
+     * @example
+     * swift test --filter testApplicationDoesNotDeclareAudioPermissions
+     */
+    func testApplicationDoesNotDeclareAudioPermissions() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("Resources/Info.plist"))
+        let manifest = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        XCTAssertNil(manifest["NSMicrophoneUsageDescription"])
+        XCTAssertNil(manifest["NSSpeechRecognitionUsageDescription"])
+    }
+
+    /**
      * Verifies that restoring a legacy frame cannot clip categorized settings.
      *
      * The real hosting view completes deferred layout before the saved frame is

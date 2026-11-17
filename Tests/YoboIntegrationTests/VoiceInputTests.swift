@@ -272,6 +272,114 @@ final class VoiceInputTests: XCTestCase {
     }
 
     /**
+     * Verifies that the saved microphone preference blocks every capture entry.
+     *
+     * Existing installations retain voice input by default. Opting out survives
+     * model recreation and leaves normal keyboard submission available.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports unintended capture or lost preferences.
+     * @throws {Error} The asynchronous reply wait is interrupted.
+     * @example
+     * swift test --filter testMicrophonePreferencePersistsAndAllowsKeyboardInput
+     */
+    @MainActor func testMicrophonePreferencePersistsAndAllowsKeyboardInput() async throws {
+        let suite = "dev.aodjo.Yobo.voice-tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let initial = YoboModel(defaults: defaults, voiceInput: TestVoiceInput())
+        XCTAssertTrue(initial.voiceInputEnabled)
+        initial.voiceInputEnabled = false
+        initial.shutdown()
+        let voice = TestVoiceInput()
+        let client = VoiceAIClient()
+        let model = YoboModel(defaults: defaults, aiClient: client, voiceInput: voice)
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        XCTAssertFalse(model.voiceInputEnabled)
+        model.expanded = true
+        model.prepareVoiceInput(startListening: false)
+        model.prepareVoiceInput(startListening: true)
+        model.beginVoiceInput()
+        XCTAssertEqual(voice.starts, 0)
+        XCTAssertFalse(model.voicePresented)
+        model.beginComposing()
+        model.aiDraft = "키보드 질문"
+        model.submitAIQuestion()
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(model.aiAnswer, "음성 질문을 받았습니다.")
+        XCTAssertEqual(voice.starts, 0)
+        model.voiceInputEnabled = true
+        XCTAssertEqual(voice.starts, 0)
+        model.beginVoiceInput()
+        XCTAssertTrue(voice.capturing)
+    }
+
+    /**
+     * Verifies that disabling the microphone stops an utterance without sending it.
+     *
+     * Recognized words become an editable draft, queued final events are ignored,
+     * and the silence deadline cannot submit after the preference changes.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports continued capture or automatic sends.
+     * @throws {Error} The asynchronous silence wait is interrupted.
+     * @example
+     * swift test --filter testDisablingMicrophoneCancelsSpeechAndKeepsDraft
+     */
+    @MainActor func testDisablingMicrophoneCancelsSpeechAndKeepsDraft() async throws {
+        let suite = "dev.aodjo.Yobo.voice-tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let voice = TestVoiceInput()
+        let client = VoiceAIClient()
+        let model = YoboModel(defaults: defaults, aiClient: client, voiceInput: voice)
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.expanded = true
+        model.beginVoiceInput()
+        voice.onTranscript?("수정할 문장")
+        model.voiceInputEnabled = false
+        XCTAssertFalse(voice.capturing)
+        XCTAssertFalse(model.voicePresented)
+        XCTAssertTrue(model.composing)
+        XCTAssertEqual(model.aiDraft, "수정할 문장")
+        XCTAssertEqual(model.voiceLevel, 0)
+        voice.onFinished?()
+        voice.onTranscript?("늦은 인식 결과")
+        try await Task.sleep(for: .milliseconds(1550))
+        let questions = await client.questions
+        XCTAssertTrue(questions.isEmpty)
+        XCTAssertEqual(model.aiDraft, "수정할 문장")
+    }
+
+    /**
+     * Verifies that disabling voice releases permission-dialog dismissal protection.
+     *
+     * Re-enabling the preference does not resume a cancelled permission request
+     * or start recording while the user is still in settings.
+     *
+     * @returns {Void} No value; XCTest reports stuck permission or capture state.
+     * @example
+     * swift test --filter testMicrophonePreferenceCancelsPendingPermission
+     */
+    @MainActor func testMicrophonePreferenceCancelsPendingPermission() {
+        let suite = "dev.aodjo.Yobo.voice-tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let voice = TestVoiceInput(startState: .requestingPermission)
+        let model = YoboModel(defaults: defaults, voiceInput: voice)
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        var protected: [Bool] = []
+        model.onSuspendCollapse = { protected.append($0) }
+        model.expanded = true
+        model.beginVoiceInput()
+        XCTAssertEqual(protected, [true])
+        model.voiceInputEnabled = false
+        XCTAssertEqual(protected, [true, false])
+        XCTAssertEqual(model.voiceState, .idle)
+        XCTAssertFalse(model.voicePresented)
+        model.voiceInputEnabled = true
+        XCTAssertEqual(voice.starts, 1)
+        XCTAssertFalse(voice.capturing)
+    }
+
+    /**
      * Finds the production draft editor inside the native island hierarchy.
      *
      * @param {NSView} view - The native subtree to inspect.

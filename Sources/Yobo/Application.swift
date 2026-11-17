@@ -261,7 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if model.hasUnreadAIAnswer { model.revealUnreadAIAnswer() }
             else if startVoiceInput && !model.isAskingAI {
                 model.select(.home)
-                model.endComposing()
+                if model.voiceInputEnabled { model.endComposing() }
             }
         }
         model.expanded = true

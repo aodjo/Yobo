@@ -110,6 +110,26 @@ final class YoboModel: ObservableObject {
     @Published private(set) var voicePresented = false
     @Published private(set) var voiceState: VoiceInputState = .idle
     @Published private(set) var voiceLevel: Double = 0
+    /**
+     * Persists whether Home may start microphone input.
+     *
+     * Disabling capture also cancels pending speech submissions and preserves
+     * recognized words in the keyboard composer. Enabling waits for invocation.
+     *
+     * @example
+     * model.voiceInputEnabled = false
+     */
+    @Published var voiceInputEnabled: Bool {
+        didSet {
+            defaults.set(voiceInputEnabled, forKey: "voiceInputEnabled")
+            guard !voiceInputEnabled, oldValue != voiceInputEnabled else { return }
+            let wasPresented = voicePresented
+            stopVoiceInput()
+            if wasPresented && !aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                beginComposing()
+            }
+        }
+    }
     @Published var focus: FocusClock
     @Published var now = Date()
     @Published var trusted = AXIsProcessTrusted()
@@ -175,6 +195,7 @@ final class YoboModel: ObservableObject {
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home
         note = defaults.string(forKey: "quickNote") ?? ""
         aiDraft = defaults.string(forKey: "aiDraft") ?? ""
+        voiceInputEnabled = defaults.object(forKey: "voiceInputEnabled") as? Bool ?? true
         speed = defaults.object(forKey: "motionSpeed") as? Double ?? 1
         doubleTapInterval = defaults.object(forKey: "doubleTapInterval") as? Double ?? 0.32
         reduceMotion = defaults.bool(forKey: "reduceMotion")
@@ -392,7 +413,8 @@ final class YoboModel: ObservableObject {
      * Presents microphone input when an empty Home is opened explicitly.
      *
      * Unread answers take precedence and saved draft text is retained. Automatic
-     * launch and file drags can present the app without starting capture.
+     * launch and file drags can present the app without starting capture. A
+     * disabled microphone preference leaves the keyboard workflow untouched.
      *
      * @param {Bool} startListening - Whether the opening came from an explicit voice action.
      * @returns {Void} No value; permissions are requested only when capture starts.
@@ -400,7 +422,7 @@ final class YoboModel: ObservableObject {
      * model.prepareVoiceInput(startListening: true)
      */
     func prepareVoiceInput(startListening: Bool) {
-        guard expanded, selected == .home, !aiAnswerPresented, !isAskingAI else { return }
+        guard voiceInputEnabled, expanded, selected == .home, !aiAnswerPresented, !isAskingAI else { return }
         if startListening { beginVoiceInput(); return }
         guard !composing else { return }
         withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.2)) { voicePresented = true }
@@ -412,13 +434,14 @@ final class YoboModel: ObservableObject {
      * Each partial transcript replaces only this dictation segment. It is not
      * appended repeatedly. A final recognition result or a pause after speech
      * submits the completed utterance automatically.
+     * Capture cannot start while microphone input is disabled in settings.
      *
      * @returns {Void} No value; the voice service publishes permission and audio states.
      * @example
      * model.beginVoiceInput()
      */
     func beginVoiceInput() {
-        guard expanded, selected == .home, !isAskingAI else { return }
+        guard voiceInputEnabled, expanded, selected == .home, !isAskingAI else { return }
         stopVoiceInput()
         voiceBaseDraft = aiDraft
         withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.2)) {

@@ -4,7 +4,13 @@ import SwiftUI
 struct AIComposerHome: View {
     @ObservedObject var model: YoboModel
 
-    private var engaged: Bool { model.composing || model.aiAnswerPresented }
+    private var engaged: Bool { model.composing || model.aiAnswerPresented || model.voicePresented }
+
+    private var title: String {
+        if model.isAskingAI { return "생각 중…" }
+        if model.voicePresented { return model.voiceState == .listening ? "듣는 중" : "마이크" }
+        return "AI 메시지"
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -15,7 +21,7 @@ struct AIComposerHome: View {
                 .animation(.easeOut(duration: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.08 : 0.22),
                            value: engaged)
             HStack {
-                Text(model.isAskingAI ? "생각 중…" : "AI 메시지")
+                Text(title)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Palette.secondary)
                     .padding(.leading, 26)
@@ -29,7 +35,7 @@ struct AIComposerHome: View {
                     .help("질문 취소")
                     .accessibilityLabel("AI 질문 취소")
                 }
-                if model.composing {
+                if model.composing || (model.voicePresented && !model.aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                     Button { model.submitAIQuestion() } label: {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.system(size: 17)).foregroundStyle(Palette.accent)
@@ -46,6 +52,11 @@ struct AIComposerHome: View {
             .opacity(engaged ? 1 : 0)
             .allowsHitTesting(engaged)
             .accessibilityHidden(!engaged)
+            if model.voicePresented {
+                VoiceInputView(model: model)
+                    .padding(.top, 54)
+                    .transition(.opacity)
+            }
             if model.aiAnswerPresented {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 9) {
@@ -67,6 +78,7 @@ struct AIComposerHome: View {
             }
         }
         .frame(height: Utility.home.height)
+        .animation(.easeOut(duration: model.reduceMotion ? 0.08 : 0.18), value: model.voicePresented)
         .accessibilityLabel(engaged ? "Yobo AI" : "Yobo 홈")
     }
 }

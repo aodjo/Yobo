@@ -78,7 +78,10 @@ struct FileReference: Identifiable, Codable {
 final class YoboModel: ObservableObject {
     static let navigationRevealHeight: CGFloat = 32 /** Additional bottom space revealed for the horizontal utility icons. */
     @Published var expanded = false {
-        didSet { acknowledgeVisibleAIAnswer() }
+        didSet {
+            if !expanded { stopVoiceInput() }
+            acknowledgeVisibleAIAnswer()
+        }
     }
     @Published var navigationRevealed = false
     @Published var hovered = false
@@ -104,6 +107,9 @@ final class YoboModel: ObservableObject {
         didSet { acknowledgeVisibleAIAnswer() }
     }
     @Published var hasUnreadAIAnswer = false
+    @Published private(set) var voicePresented = false
+    @Published private(set) var voiceState: VoiceInputState = .idle
+    @Published private(set) var voiceLevel: Double = 0
     @Published var focus: FocusClock
     @Published var now = Date()
     @Published var trusted = AXIsProcessTrusted()
@@ -127,6 +133,8 @@ final class YoboModel: ObservableObject {
     var onSuspendCollapse: ((Bool) -> Void)?
     private let defaults: UserDefaults
     private let aiClient: any AIResponding
+    private let voiceInput: any VoiceInputProviding
+    private var voiceBaseDraft = ""
     private var aiTask: Task<Void, Never>?
     private var aiRequestID: UUID?
     private var aiConversation: [AIMessage] = []
@@ -151,12 +159,14 @@ final class YoboModel: ObservableObject {
      *
      * @param {UserDefaults} [defaults=.standard] - The local preferences store.
      * @param {AIResponding} [aiClient=CodexClient()] - The authenticated AI transport.
+     * @param {VoiceInputProviding?} [voiceInput=nil] - A capture service, or nil for native microphone input.
      * @example
      * let model = YoboModel()
      */
-    init(defaults: UserDefaults = .standard, aiClient: any AIResponding = CodexClient()) {
+    init(defaults: UserDefaults = .standard, aiClient: any AIResponding = CodexClient(), voiceInput: (any VoiceInputProviding)? = nil) {
         self.defaults = defaults
         self.aiClient = aiClient
+        self.voiceInput = voiceInput ?? VoiceInput()
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home
         note = defaults.string(forKey: "quickNote") ?? ""
         aiDraft = defaults.string(forKey: "aiDraft") ?? ""
@@ -177,6 +187,17 @@ final class YoboModel: ObservableObject {
             if url.startAccessingSecurityScopedResource() { accessedURLs.append(url) }
         }
         saveFiles()
+        self.voiceInput.onState = { [weak self] state in self?.receiveVoiceState(state) }
+        self.voiceInput.onLevel = { [weak self] level in
+            guard let self, self.voicePresented, self.voiceState == .listening else { return }
+            self.voiceLevel = self.voiceLevel * 0.65 + min(1, max(0, level.isFinite ? level : 0)) * 0.35
+        }
+        self.voiceInput.onTranscript = { [weak self] transcript in
+            guard let self, self.expanded, self.selected == .home, self.voicePresented,
+                  self.voiceState == .listening, !self.composing, !transcript.isEmpty else { return }
+            let separator = self.voiceBaseDraft.isEmpty || self.voiceBaseDraft.last?.isWhitespace == true ? "" : " "
+            self.aiDraft = self.voiceBaseDraft + separator + transcript
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
@@ -190,6 +211,7 @@ final class YoboModel: ObservableObject {
      * model.shutdown()
      */
     func shutdown() {
+        stopVoiceInput()
         aiRequestID = nil
         aiTask?.cancel()
         aiTask = nil
@@ -208,9 +230,11 @@ final class YoboModel: ObservableObject {
      * model.select(.notes)
      */
     func select(_ utility: Utility) {
+        if utility != .home { stopVoiceInput() }
         guard selected != utility else { return }
         withAnimation(.easeInOut(duration: reduceMotion ? 0.08 : 0.22)) { selected = utility }
         onResize?()
+        if utility == .home { prepareVoiceInput(startListening: false) }
     }
 
     /**
@@ -225,9 +249,11 @@ final class YoboModel: ObservableObject {
      */
     func beginComposing() {
         select(.home)
-        aiAnswerPresented = false
-        guard !composing else { return }
-        withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) { composing = true }
+        withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) {
+            stopVoiceInput()
+            if aiAnswerPresented { aiAnswerPresented = false }
+            if !composing { composing = true }
+        }
     }
 
     /**
@@ -241,6 +267,7 @@ final class YoboModel: ObservableObject {
      * model.endComposing()
      */
     func endComposing() {
+        stopVoiceInput()
         withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) {
             composing = false
             aiAnswerPresented = false
@@ -261,6 +288,7 @@ final class YoboModel: ObservableObject {
     func submitAIQuestion() {
         let question = aiDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isAskingAI else { return }
+        stopVoiceInput()
         let requestID = UUID()
         let messages = aiConversation + [AIMessage(role: "user", content: question)]
         let client = aiClient
@@ -326,9 +354,100 @@ final class YoboModel: ObservableObject {
      */
     func revealUnreadAIAnswer() {
         guard hasUnreadAIAnswer, !aiAnswer.isEmpty else { return }
+        stopVoiceInput()
         select(.home)
         composing = false
         aiAnswerPresented = true
+    }
+
+    /**
+     * Presents microphone input when an empty Home is opened explicitly.
+     *
+     * Unread answers take precedence and saved draft text is retained. Automatic
+     * launch and file drags can present the app without starting capture.
+     *
+     * @param {Bool} startListening - Whether the opening came from an explicit voice action.
+     * @returns {Void} No value; permissions are requested only when capture starts.
+     * @example
+     * model.prepareVoiceInput(startListening: true)
+     */
+    func prepareVoiceInput(startListening: Bool) {
+        guard expanded, selected == .home, !aiAnswerPresented, !isAskingAI else { return }
+        if startListening { beginVoiceInput(); return }
+        guard !composing else { return }
+        withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.2)) { voicePresented = true }
+    }
+
+    /**
+     * Starts dictation while retaining text already present in the draft.
+     *
+     * Each partial transcript replaces only this dictation segment. It is not
+     * appended repeatedly or sent to the AI before the user submits it.
+     *
+     * @returns {Void} No value; the voice service publishes permission and audio states.
+     * @example
+     * model.beginVoiceInput()
+     */
+    func beginVoiceInput() {
+        guard expanded, selected == .home, !isAskingAI else { return }
+        stopVoiceInput()
+        voiceBaseDraft = aiDraft
+        withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.2)) {
+            composing = false
+            aiAnswerPresented = false
+            voicePresented = true
+        }
+        voiceInput.start()
+    }
+
+    /**
+     * Ends microphone capture immediately while preserving recognized text.
+     *
+     * Typing, collapsing, switching utilities, and quitting all use this path.
+     * A visible microphone can remain ready when application focus changes.
+     *
+     * @param {Bool} [hide=true] - Whether to also dismiss the microphone UI.
+     * @returns {Void} No value; no audio is saved or implicitly submitted.
+     * @example
+     * model.stopVoiceInput()
+     */
+    func stopVoiceInput(hide: Bool = true) {
+        guard voicePresented || voiceState != .idle || voiceLevel != 0 else { return }
+        voiceInput.stop()
+        receiveVoiceState(.idle)
+        voiceLevel = 0
+        if hide { voicePresented = false }
+    }
+
+    /**
+     * Opens the relevant macOS privacy pane after the user denies voice access.
+     *
+     * @returns {Void} No value; only the system can grant microphone or speech access.
+     * @example
+     * model.openVoiceSettings()
+     */
+    func openVoiceSettings() {
+        let pane = voiceState == .speechDenied ? "Privacy_SpeechRecognition" : "Privacy_Microphone"
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
+    }
+
+    /**
+     * Publishes native capture state and protects active permission dialogs.
+     *
+     * Outside-click dismissal is suspended only while a voice permission decision
+     * is pending, and is restored immediately on completion or cancellation.
+     *
+     * @param {VoiceInputState} state - The latest voice-service state.
+     * @returns {Void} No value; no transcript is changed by a status update.
+     * @example
+     * receiveVoiceState(.listening)
+     */
+    private func receiveVoiceState(_ state: VoiceInputState) {
+        guard voiceState != state else { return }
+        let wasRequesting = voiceState == .requestingPermission
+        voiceState = state
+        if state != .listening { voiceLevel = 0 }
+        if wasRequesting != (state == .requestingPermission) { onSuspendCollapse?(state == .requestingPermission) }
     }
 
     /**

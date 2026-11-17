@@ -166,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * open build/Yobo.app
      */
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        expand()
+        expand(startVoiceInput: true)
         return false
     }
 
@@ -192,6 +192,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard panel != nil else { return }
         if !model.expanded { expand() }
         panel.makeKeyAndOrderFront(nil)
+    }
+
+    /**
+     * Ends live microphone capture when the user switches to another application.
+     *
+     * Native permission dialogs may temporarily change activation while no audio
+     * is being captured, so their pending authorization is allowed to complete.
+     *
+     * @param {Notification} notification - The application deactivation notification.
+     * @returns {Void} No value; the microphone UI remains ready without recording.
+     * @example
+     * NSWorkspace.shared.frontmostApplication?.activate(options: [])
+     */
+    func applicationDidResignActive(_ notification: Notification) {
+        if model.voiceState != .requestingPermission { model.stopVoiceInput(hide: false) }
     }
 
     /**
@@ -222,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * @example
      * toggle()
      */
-    @objc private func toggle() { model.expanded ? collapse() : expand() }
+    @objc private func toggle() { model.expanded ? collapse() : expand(startVoiceInput: true) }
 
     /**
      * Expands the island, optionally granting it keyboard focus.
@@ -232,22 +247,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * File-drop reveals retain the source application's focus and drag session.
      *
      * @param {Bool} [activate=true] - Whether to activate Yobo and take keyboard focus.
+     * @param {Bool} [startVoiceInput=false] - Whether an explicit invocation should start microphone input.
      * @returns {Void} No value.
      * @example
      * expand()
      */
-    private func expand(activate: Bool = true) {
+    private func expand(activate: Bool = true, startVoiceInput: Bool = false) {
         guard !model.expanded else { return }
         outsideClick.reset()
         if let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = frontmost }
-        if activate { model.revealUnreadAIAnswer() }
+        if activate {
+            if model.hasUnreadAIAnswer { model.revealUnreadAIAnswer() }
+            else if startVoiceInput && !model.isAskingAI {
+                model.select(.home)
+                model.endComposing()
+            }
+        }
         model.expanded = true
         model.hovered = false
         retarget()
         if activate {
             NSApp.activate(ignoringOtherApps: true)
             panel.makeKeyAndOrderFront(nil)
+            model.prepareVoiceInput(startListening: startVoiceInput)
         } else {
             panel.orderFrontRegardless()
         }
@@ -508,6 +531,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * openSettings()
      */
     @objc private func openSettings() {
+        model.stopVoiceInput(hide: false)
         outsideClick.reset()
         if settingsController == nil { settingsController = SettingsWindowController(model: model) }
         settingsController?.present()

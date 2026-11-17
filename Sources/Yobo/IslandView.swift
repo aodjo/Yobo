@@ -195,11 +195,11 @@ struct IslandView: View {
                              wantsFocus: model.expanded && model.selected != .notes,
                              onBegin: model.beginComposing,
                              onDismiss: {
-                                 if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.endComposing() }
+                                 if model.selected == .home && (model.composing || model.aiAnswerPresented || model.voicePresented) { model.endComposing() }
                                  else { model.onToggle?() }
                              },
                              onSubmit: {
-                                 if model.composing { model.submitAIQuestion() }
+                                 if model.composing || model.voicePresented { model.submitAIQuestion() }
                                  else if !model.isAskingAI { model.beginComposing() }
                              })
                 .frame(height: 78)

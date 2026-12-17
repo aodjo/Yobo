@@ -86,6 +86,7 @@ final class YoboModel: ObservableObject {
     @Published var expanded = false {
         didSet {
             acknowledgeVisibleAIAnswer()
+            synchronizeMusicObservation()
         }
     }
     @Published var navigationRevealed = false
@@ -94,6 +95,7 @@ final class YoboModel: ObservableObject {
         didSet {
             defaults.set(selected.rawValue, forKey: "selectedUtility")
             acknowledgeVisibleAIAnswer()
+            synchronizeMusicObservation()
         }
     }
     @Published var items: [FileReference] = []
@@ -242,6 +244,22 @@ final class YoboModel: ObservableObject {
         guard selected != utility else { return }
         withAnimation(.easeInOut(duration: reduceMotion ? 0.08 : 0.22)) { selected = utility }
         onResize?()
+    }
+
+    /**
+     * Starts music observation from model visibility rather than view callbacks.
+     *
+     * SwiftUI may recreate a music view while switching between loading and track
+     * content. Those layout changes must not stop native playback observation.
+     * Collapsing the island or selecting another utility cancels it immediately.
+     *
+     * @returns {Void} No value; the store starts and stops idempotently.
+     * @example
+     * synchronizeMusicObservation()
+     */
+    private func synchronizeMusicObservation() {
+        if expanded && selected == .music { music.start() }
+        else { music.stop() }
     }
 
     /**

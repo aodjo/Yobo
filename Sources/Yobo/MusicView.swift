@@ -52,7 +52,7 @@ struct MusicView: View {
                         .font(.system(size: 29, weight: .light)).foregroundStyle(Palette.tertiary)
                         .frame(width: 150, height: 104)
                     VStack(alignment: .leading, spacing: 14) {
-                        if music.snapshots.contains(where: { $0.access == .denied || $0.access == .needsPermission }) {
+                        if music.snapshots.contains(where: { $0.access == .denied }) {
                             Button("음악 앱 제어 권한 설정") {
                                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
                                     NSWorkspace.shared.open(url)
@@ -60,7 +60,7 @@ struct MusicView: View {
                             }
                             .font(.system(size: 12)).foregroundStyle(Palette.secondary).buttonStyle(.plain)
                         } else {
-                            Text(music.snapshots.contains(where: { $0.access == .unavailable }) ? "재생 정보를 가져올 수 없습니다." : "재생 중인 음악 없음")
+                            Text(!music.hasLoaded ? "재생 정보 확인 중…" : music.snapshots.contains(where: { $0.access == .unavailable }) ? "재생 정보를 가져올 수 없습니다." : "재생 중인 음악 없음")
                                 .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.secondary)
                         }
                     }
@@ -76,9 +76,6 @@ struct MusicView: View {
                     .lineLimit(1).padding(.bottom, 27)
             }
         }
-        .onAppear { if active { music.start() } }
-        .onChange(of: active) { _, visible in visible ? music.start() : music.stop() }
-        .onDisappear { music.stop() }
     }
 
     private var cover: some View {

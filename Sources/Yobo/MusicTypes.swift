@@ -9,7 +9,7 @@ enum MusicPlayer: String, CaseIterable, Identifiable, Sendable {
     var symbol: String { self == .appleMusic ? "music.note" : "waveform.circle" }
 }
 
-enum MusicAccess: Equatable, Sendable { case ready, notRunning, needsPermission, denied, unavailable }
+enum MusicAccess: Equatable, Sendable { case ready, notRunning, denied, unavailable }
 enum MusicCommand: Equatable, Sendable { case previous, togglePlayback, next }
 
 struct MusicTrack: Equatable, Sendable {
@@ -106,16 +106,15 @@ struct MusicLyrics: Equatable, Sendable {
 
 protocol MusicProviding: Sendable {
     /**
-     * Reads a running player's state without launching it, requesting access only on its first visible observation.
+     * Reads a running player through its native automation interface without launching it.
      *
      * @async
      * @param {MusicPlayer} player - The supported music application to read.
-     * @param {Bool} requestPermission - Whether this first visible observation may request native automation access.
      * @returns {MusicSnapshot} Metadata or a recoverable connection state.
      * @example
-     * let snapshot = await provider.snapshot(for: .spotify, requestPermission: false)
+     * let snapshot = await provider.snapshot(for: .spotify)
      */
-    func snapshot(for player: MusicPlayer, requestPermission: Bool) async -> MusicSnapshot
+    func snapshot(for player: MusicPlayer) async -> MusicSnapshot
 
     /**
      * Sends a playback action to the specified running and authorized player.

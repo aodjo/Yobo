@@ -110,10 +110,10 @@ final class MusicTests: XCTestCase {
     }
 
     /**
-     * Verifies automatic first-use authorization and correctly targeted transport actions.
+     * Verifies dormant construction and correctly targeted direct playback observation.
      *
-     * Construction stays dormant. First visible observation requests access once;
-     * later polls and duplicate commands cannot repeat that authorization.
+     * Construction stays dormant. Direct observations follow the playing source,
+     * and duplicate presses cannot enqueue more than one transport action.
      *
      * @async
      * @returns {Void} No value; XCTest reports unsolicited access or wrong-player control.
@@ -141,8 +141,8 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(commands.first?.0, .next)
         XCTAssertEqual(commands.first?.1, .spotify)
         let requests = await provider.requests
-        XCTAssertEqual(requests.filter { $0 }.count, 2)
-        XCTAssertTrue(requests.suffix(2).allSatisfy { !$0 })
+        XCTAssertEqual(requests.count, 4)
+        XCTAssertEqual(Array(requests.suffix(2)), MusicPlayer.allCases)
         store.stop()
         let count = await provider.requests.count
         try await Task.sleep(for: .milliseconds(100))
@@ -164,7 +164,7 @@ final class MusicTests: XCTestCase {
      */
     @MainActor func testAutomaticMusicAuthorizationProtectsPermissionDialog() async throws {
         let provider = FixtureMusicProvider(authorizationDelay: .milliseconds(100))
-        await provider.setSnapshot(MusicSnapshot(player: .spotify, access: .needsPermission))
+        await provider.setSnapshot(MusicSnapshot(player: .spotify, access: .denied))
         let store = MusicStore(provider: provider, lyricProvider: FixtureLyricsProvider())
         defer { store.stop() }
         var protection: [Bool] = []
@@ -180,7 +180,53 @@ final class MusicTests: XCTestCase {
         XCTAssertNil(store.authorizing)
         XCTAssertEqual(protection, stopped)
         let requests = await provider.requests
-        XCTAssertEqual(requests.filter { $0 }.count, 2)
+        XCTAssertEqual(requests, MusicPlayer.allCases)
+    }
+
+    /**
+     * Verifies that model visibility starts native observation without mounting a view.
+     *
+     * Music remains dormant while collapsed, starts whenever an expanded island
+     * selects Music, and stops when another utility is selected. Reopening resumes
+     * observation without relying on SwiftUI appearance callbacks.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports missing observations or background polling.
+     * @throws {Error} The asynchronous lifecycle wait is interrupted.
+     * @example
+     * swift test --filter testMusicObservationFollowsModelVisibility
+     */
+    @MainActor func testMusicObservationFollowsModelVisibility() async throws {
+        let suite = "dev.aodjo.Yobo.music-lifecycle.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let provider = FixtureMusicProvider()
+        await provider.setSnapshot(MusicSnapshot(player: .spotify, track: fixtureTrack("visible"), playing: true))
+        let store = MusicStore(provider: provider, lyricProvider: FixtureLyricsProvider())
+        let model = YoboModel(defaults: defaults, musicStore: store)
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.select(.music)
+        try await Task.sleep(for: .milliseconds(30))
+        let dormant = await provider.requests
+        XCTAssertTrue(dormant.isEmpty)
+        XCTAssertFalse(store.hasLoaded)
+        model.expanded = true
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(store.hasLoaded)
+        XCTAssertEqual(store.current?.track?.id, "visible")
+        model.expanded = false
+        let stopped = await provider.requests.count
+        try await Task.sleep(for: .milliseconds(800))
+        let hidden = await provider.requests.count
+        XCTAssertEqual(hidden, stopped)
+        model.expanded = true
+        try await Task.sleep(for: .milliseconds(80))
+        let reopened = await provider.requests.count
+        XCTAssertGreaterThan(reopened, hidden)
+        model.select(.home)
+        let home = await provider.requests.count
+        try await Task.sleep(for: .milliseconds(800))
+        let afterHome = await provider.requests.count
+        XCTAssertEqual(afterHome, home)
     }
 
     /**
@@ -282,7 +328,8 @@ final class MusicTests: XCTestCase {
 private actor FixtureMusicProvider: MusicProviding {
     private var snapshots: [MusicPlayer: MusicSnapshot] = [:]
     private let authorizationDelay: Duration
-    private(set) var requests: [Bool] = []
+    private(set) var requests: [MusicPlayer] = []
+    private var observedPlayers: Set<MusicPlayer> = []
     private(set) var commands: [(MusicCommand, MusicPlayer)] = []
 
     /**
@@ -305,19 +352,20 @@ private actor FixtureMusicProvider: MusicProviding {
     func setSnapshot(_ snapshot: MusicSnapshot) { snapshots[snapshot.player] = snapshot }
 
     /**
-     * Records whether the store tried to request a permission during observation.
+     * Records direct observations and optionally delays the first running source.
      *
      * @async
      * @param {MusicPlayer} player - The requested fixture source.
-     * @param {Bool} requestPermission - Whether a prompt was explicitly requested.
      * @returns {MusicSnapshot} The current fixture observation or an unavailable source.
      * @example
-     * let snapshot = await provider.snapshot(for: .spotify, requestPermission: false)
+     * let snapshot = await provider.snapshot(for: .spotify)
      */
-    func snapshot(for player: MusicPlayer, requestPermission: Bool) async -> MusicSnapshot {
-        requests.append(requestPermission)
+    func snapshot(for player: MusicPlayer) async -> MusicSnapshot {
+        requests.append(player)
         let snapshot = snapshots[player] ?? MusicSnapshot(player: player, access: .notRunning)
-        if requestPermission && snapshot.access != .notRunning { try? await Task.sleep(for: authorizationDelay) }
+        if snapshot.access != .notRunning && observedPlayers.insert(player).inserted {
+            try? await Task.sleep(for: authorizationDelay)
+        }
         return snapshot
     }
 

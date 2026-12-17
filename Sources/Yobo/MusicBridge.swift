@@ -1,38 +1,24 @@
 import AppKit
-import Carbon
 
 actor MusicBridge: MusicProviding {
-    private var deniedPlayers: Set<MusicPlayer> = []
     private var scripts: [MusicPlayer: NSAppleScript] = [:]
 
     /**
      * Reads metadata using each application's native scripting interface.
      *
-     * First visible observation may ask macOS for access to a running player.
-     * Later polls are permission-free, and unopened applications are never launched.
+     * Direct Apple events let macOS manage native automation access. A separate
+     * permission preflight can hang and is deliberately avoided. Unopened apps
+     * are never launched, and each script has a bounded response timeout.
      *
      * @async
      * @param {MusicPlayer} player - The Music or Spotify application to inspect.
-     * @param {Bool} requestPermission - Whether this is the first visible observation of a running player.
      * @returns {MusicSnapshot} A current observation or actionable connection state.
      * @example
-     * let snapshot = await bridge.snapshot(for: .spotify, requestPermission: false)
+     * let snapshot = await bridge.snapshot(for: .spotify)
      */
-    func snapshot(for player: MusicPlayer, requestPermission: Bool) async -> MusicSnapshot {
+    func snapshot(for player: MusicPlayer) async -> MusicSnapshot {
         guard !Task.isCancelled, !NSRunningApplication.runningApplications(withBundleIdentifier: player.bundleID).isEmpty else {
             return MusicSnapshot(player: player, access: .notRunning)
-        }
-        if !authorized(player) {
-            guard requestPermission, !Task.isCancelled else {
-                return MusicSnapshot(player: player, access: deniedPlayers.contains(player) ? .denied : .needsPermission)
-            }
-            let target = NSAppleEventDescriptor(bundleIdentifier: player.bundleID)
-            let permission = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, true)
-            guard permission == noErr else {
-                deniedPlayers.insert(player)
-                return MusicSnapshot(player: player, access: .denied)
-            }
-            guard !Task.isCancelled else { return MusicSnapshot(player: player, access: .needsPermission) }
         }
         do {
             let script: NSAppleScript
@@ -43,7 +29,6 @@ actor MusicBridge: MusicProviding {
                 script = compiled
             }
             let result = try execute(script)
-            deniedPlayers.remove(player)
             let state = result.atIndex(1)?.stringValue ?? "stopped"
             let title = result.atIndex(3)?.stringValue ?? ""
             guard !title.isEmpty else { return MusicSnapshot(player: player) }
@@ -60,7 +45,6 @@ actor MusicBridge: MusicProviding {
             return MusicSnapshot(player: player, track: track, playing: state == "playing",
                                  position: position.isFinite ? max(0, position) : 0)
         } catch MusicBridgeError.denied {
-            deniedPlayers.insert(player)
             return MusicSnapshot(player: player, access: .denied)
         }
         catch { return MusicSnapshot(player: player, access: .unavailable) }
@@ -69,8 +53,8 @@ actor MusicBridge: MusicProviding {
     /**
      * Runs a whitelisted transport command without starting an application.
      *
-     * A command never triggers an authorization prompt during ordinary playback.
-     * Its Apple event timeout bounds the effect of a hung external application.
+     * Commands use the same direct Apple-event path as observations. Their
+     * timeout bounds the effect of an unresponsive external application.
      *
      * @async
      * @param {MusicCommand} command - The requested transport action.
@@ -83,7 +67,6 @@ actor MusicBridge: MusicProviding {
     func perform(_ command: MusicCommand, on player: MusicPlayer) async throws {
         try Task.checkCancellation()
         guard !NSRunningApplication.runningApplications(withBundleIdentifier: player.bundleID).isEmpty else { throw MusicBridgeError.unavailable }
-        guard authorized(player) else { throw MusicBridgeError.denied }
         guard let script = NSAppleScript(source: Self.commandScript(command, player: player)) else { throw MusicBridgeError.unavailable }
         _ = try execute(script)
     }
@@ -111,8 +94,8 @@ actor MusicBridge: MusicProviding {
                   data.count <= 8_000_000, !Task.isCancelled else { return nil }
             return data
         }
-        guard authorized(.appleMusic), !NSRunningApplication.runningApplications(withBundleIdentifier: MusicPlayer.appleMusic.bundleID).isEmpty else { return nil }
-        let before = await self.snapshot(for: .appleMusic, requestPermission: false)
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: MusicPlayer.appleMusic.bundleID).isEmpty else { return nil }
+        let before = await self.snapshot(for: .appleMusic)
         guard before.identity == snapshot.identity else { return nil }
         let source = """
         with timeout of 3 seconds
@@ -125,21 +108,8 @@ actor MusicBridge: MusicProviding {
         """
         guard let script = NSAppleScript(source: source), let result = try? execute(script) else { return nil }
         let data = result.data
-        let after = await self.snapshot(for: .appleMusic, requestPermission: false)
+        let after = await self.snapshot(for: .appleMusic)
         return after.identity == snapshot.identity && !data.isEmpty && data.count <= 8_000_000 ? data : nil
-    }
-
-    /**
-     * Checks existing automation access without asking the operating system to prompt.
-     *
-     * @param {MusicPlayer} player - The target application.
-     * @returns {Bool} Whether Apple events may already be sent to that application.
-     * @example
-     * let allowed = authorized(.appleMusic)
-     */
-    private func authorized(_ player: MusicPlayer) -> Bool {
-        let target = NSAppleEventDescriptor(bundleIdentifier: player.bundleID)
-        return AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, false) == noErr
     }
 
     /**

@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 final class MusicStore: ObservableObject {
     @Published private(set) var snapshots = MusicPlayer.allCases.map { MusicSnapshot(player: $0, access: .notRunning) }
+    @Published private(set) var hasLoaded = false
     @Published private(set) var current: MusicSnapshot?
     @Published private(set) var lyrics: MusicLyrics?
     @Published private(set) var artwork: NSImage?
@@ -26,7 +27,7 @@ final class MusicStore: ObservableObject {
     private var lyricTask: Task<Void, Never>?
     private var artTask: Task<Void, Never>?
     private var commandTask: Task<Void, Never>?
-    private var authorizationAttempted: Set<MusicPlayer> = []
+    private var observedPlayers: Set<MusicPlayer> = []
 
     /**
      * Creates a dormant music store with replaceable native and lyric providers.
@@ -47,8 +48,8 @@ final class MusicStore: ObservableObject {
     /**
      * Observes the supported players while the music screen is visible.
      *
-     * Repeated starts share one poll loop. Later observations are permission-free;
-     * a first visible observation may request native access once per running app.
+     * Repeated starts share one poll loop. The first observation protects any
+     * native automation dialog while direct player reads supply the metadata.
      *
      * @returns {Void} No value; published observations update the music view.
      * @example
@@ -57,6 +58,7 @@ final class MusicStore: ObservableObject {
     func start() {
         guard !observing else { return }
         observing = true
+        hasLoaded = false
         epoch = UUID()
         polling = Task { [weak self] in
             while !Task.isCancelled {
@@ -116,17 +118,17 @@ final class MusicStore: ObservableObject {
         var updates: [MusicSnapshot] = []
         for player in MusicPlayer.allCases {
             guard !Task.isCancelled, observing, epoch == token else { return }
-            let requestPermission = !authorizationAttempted.contains(player)
-            if requestPermission {
+            let firstObservation = !observedPlayers.contains(player)
+            if firstObservation {
                 authorizing = player
                 onAuthorizationPending?(true)
             }
-            var snapshot = await provider.snapshot(for: player, requestPermission: requestPermission)
+            var snapshot = await provider.snapshot(for: player)
             guard observing, epoch == token, !Task.isCancelled else { return }
-            if requestPermission {
+            if firstObservation {
                 authorizing = nil
                 onAuthorizationPending?(false)
-                if snapshot.access != .notRunning { authorizationAttempted.insert(player) }
+                if snapshot.access != .notRunning { observedPlayers.insert(player) }
             }
             if snapshot.access == .unavailable,
                let previous = snapshots.first(where: { $0.player == player && $0.track != nil }),
@@ -135,6 +137,7 @@ final class MusicStore: ObservableObject {
         }
         guard observing, epoch == token, mutation == revision, !Task.isCancelled else { return }
         snapshots = updates
+        hasLoaded = true
         install(MusicSnapshot.choose(updates, current: current?.player, preferred: preferred))
     }
 

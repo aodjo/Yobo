@@ -108,8 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.animationBehavior = .none
         panel.acceptsMouseMovedEvents = true
         panel.contentView = IslandCanvas(model: model)
-        width = Spring(model.compactSize.width)
-        height = Spring(model.compactSize.height)
+        width = Spring(model.compactPresentationSize.width)
+        height = Spring(model.compactPresentationSize.height)
         positionCanvas()
         applyFrame()
         panel.orderFrontRegardless()
@@ -211,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let inset = screen.safeAreaInsets.top
         let notch = max(0, screen.frame.width - (screen.auxiliaryTopLeftArea?.width ?? screen.frame.width) - (screen.auxiliaryTopRightArea?.width ?? 0))
         model.notchWidth = inset > 0 ? notch : 0
-        model.compactSize = CGSize(width: inset > 0 ? notch + 80 : 128, height: inset > 0 ? inset : 32)
+        model.compactSize = inset > 0 && notch > 0 ? CGSize(width: notch, height: inset) : YoboModel.minimalCompactSize
     }
 
     /**
@@ -286,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * retarget()
      */
     private func retarget() {
-        let target = model.expanded ? model.expandedSize : CGSize(width: model.compactSize.width + (model.hovered ? 6 : 0), height: model.compactSize.height)
+        let target = model.expanded ? model.expandedSize : CGSize(width: model.compactPresentationSize.width + (model.hovered ? 6 : 0), height: model.compactPresentationSize.height)
         width.target = target.width
         height.target = target.height
         guard panel != nil else { return }
@@ -342,7 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      */
     private func positionCanvas() {
         guard let screen, let panel else { return }
-        let canvasSize = CGSize(width: max(model.expandedSize.width, model.compactSize.width) + 24,
+        let canvasSize = CGSize(width: max(model.expandedSize.width, model.compactPresentationSize.width) + 24,
                                 height: (Utility.allCases.map(\.height).max() ?? model.expandedSize.height) + YoboModel.navigationRevealHeight + 24)
         panel.setFrame(NSRect(x: screen.frame.midX - canvasSize.width / 2,
                               y: screen.frame.maxY - canvasSize.height,

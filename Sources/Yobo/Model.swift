@@ -81,6 +81,8 @@ struct FileReference: Identifiable, Codable {
 final class YoboModel: ObservableObject {
     let music: MusicStore
     static let navigationRevealHeight: CGFloat = 32 /** Additional bottom space revealed for the horizontal utility icons. */
+    static let minimalCompactSize = CGSize(width: 48, height: 10) /** A small top-edge click target for displays without a physical notch. */
+    static let compactFocusWingWidth: CGFloat = 40 /** Space beside the physical notch used only by an active focus readout. */
     @Published var expanded = false {
         didSet {
             acknowledgeVisibleAIAnswer()
@@ -110,7 +112,11 @@ final class YoboModel: ObservableObject {
         didSet { acknowledgeVisibleAIAnswer() }
     }
     @Published var hasUnreadAIAnswer = false
-    @Published var focus: FocusClock
+    @Published var focus: FocusClock {
+        didSet {
+            if oldValue.running != focus.running || oldValue.completed != focus.completed { onResize?() }
+        }
+    }
     @Published var now = Date()
     @Published var trusted = AXIsProcessTrusted()
     @Published var toast: String?
@@ -125,7 +131,7 @@ final class YoboModel: ObservableObject {
         didSet { defaults.set(reduceMotion, forKey: "reduceMotion") }
     }
     var notchWidth: CGFloat = 0
-    var compactSize = CGSize(width: 128, height: 32)
+    var compactSize = YoboModel.minimalCompactSize
     var onToggle: (() -> Void)?
     var onRevealForDrop: (() -> Void)?
     var onResize: (() -> Void)?
@@ -142,6 +148,21 @@ final class YoboModel: ObservableObject {
 
     var expandedSize: CGSize {
         CGSize(width: 600, height: selected.height + (navigationRevealed ? Self.navigationRevealHeight : 0))
+    }
+    /**
+     * Keeps the idle surface at the physical notch size without decorative wings.
+     *
+     * Only an active or completed focus session reserves room for a readable
+     * timer. Resetting or pausing that session restores the minimal surface.
+     *
+     * @returns {CGSize} The compact dimensions required by current functional content.
+     * @example
+     * let size = model.compactPresentationSize
+     */
+    var compactPresentationSize: CGSize {
+        guard focus.running || focus.completed else { return compactSize }
+        return CGSize(width: notchWidth > 0 ? max(compactSize.width, notchWidth + Self.compactFocusWingWidth * 2) : max(compactSize.width, 56),
+                      height: notchWidth > 0 ? compactSize.height : max(compactSize.height, 24))
     }
     var secondsLeft: Int { Int(ceil(focus.secondsLeft(at: now))) }
     var timeLabel: String { String(format: "%02d:%02d", secondsLeft / 60, secondsLeft % 60) }

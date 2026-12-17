@@ -6,50 +6,65 @@ import YoboCore
 
 final class PersistenceTests: XCTestCase {
     /**
-     * Verifies visible compact branding on both notched and ordinary displays.
+     * Verifies that the minimal compact surface is blank and remains clickable.
      *
-     * Rendering the actual SwiftUI root catches oversized invisible siblings that
-     * can push the logo outside the compact viewport despite correct window bounds.
+     * Both physical-notch and external-display configurations must omit decorative
+     * content while preserving a click target. A running timer temporarily reserves
+     * its readout width, then releases that space when paused.
      *
      * @async
-     * @returns {Void} No value; XCTest reports a compact state with no visible branding.
-     * @throws {Error} The offscreen SwiftUI image could not be rendered.
+     * @returns {Void} No value; XCTest reports retained decorations or broken interaction.
+     * @throws {Error} The production surface cannot be rendered offscreen.
      * @example
-     * swift test --filter testCompactLogoRemainsVisible
+     * swift test --filter testMinimalCompactSurfaceRemainsClickable
      */
-    func testCompactLogoRemainsVisible() async throws {
+    func testMinimalCompactSurfaceRemainsClickable() async throws {
         try await MainActor.run {
             _ = NSApplication.shared
             let suite = "dev.aodjo.Yobo.tests.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
             let model = YoboModel(defaults: defaults)
-            defer {
-                model.shutdown()
-                defaults.removePersistentDomain(forName: suite)
-            }
-            for (notch, size, hovered) in [
-                (CGFloat(0), CGSize(width: 128, height: 32), false),
-                (CGFloat(0), CGSize(width: 134, height: 32), true),
-                (CGFloat(185), CGSize(width: 265, height: 32), false),
-                (CGFloat(185), CGSize(width: 271, height: 32), true)
-            ] {
+            defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+            for (notch, size) in [(CGFloat(0), YoboModel.minimalCompactSize), (CGFloat(185), CGSize(width: 185, height: 32))] {
                 model.notchWidth = notch
                 model.compactSize = size
-                model.hovered = hovered
-                let renderer = ImageRenderer(content: IslandView(model: model).frame(width: size.width, height: size.height))
-                renderer.scale = 2
-                let image = try XCTUnwrap(renderer.cgImage)
-                let bitmap = NSBitmapImageRep(cgImage: image)
-                var logoPixels = 0
-                for y in 8..<Int(size.height * 2 - 8) {
-                    for x in 4..<Int((notch > 0 ? 40 : 70) * 2) {
+                XCTAssertEqual(model.compactPresentationSize, size)
+                let window = IslandPanel(contentRect: NSRect(x: 200, y: 200, width: size.width, height: size.height),
+                                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                let hosting = NSHostingView(rootView: IslandView(model: model).background(Palette.background))
+                hosting.sizingOptions = []
+                window.contentView = hosting
+                hosting.frame = CGRect(origin: .zero, size: size)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                hosting.layoutSubtreeIfNeeded()
+                let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+                hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+                var decorativePixels = 0
+                for y in 0..<bitmap.pixelsHigh {
+                    for x in 0..<bitmap.pixelsWide {
                         if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                           color.alphaComponent > 0.6 && min(color.redComponent, color.greenComponent, color.blueComponent) > 0.6 {
-                            logoPixels += 1
+                           color.alphaComponent > 0.1 && max(color.redComponent, color.greenComponent, color.blueComponent) > 0.15 {
+                            decorativePixels += 1
                         }
                     }
                 }
-                XCTAssertGreaterThan(logoPixels, 15, "The compact logo must be painted inside a \(size.width)-point viewport.")
+                XCTAssertEqual(decorativePixels, 0)
+                let canvas = IslandCanvas(model: model)
+                window.contentView = canvas
+                canvas.setIslandSize(size)
+                let point = canvas.surface.convert(CGPoint(x: size.width / 2, y: size.height / 2), to: nil)
+                XCTAssertTrue(canvas.containsIsland(at: window.convertPoint(toScreen: point)))
+                var resizes = 0
+                model.onResize = { resizes += 1 }
+                model.toggleFocus()
+                XCTAssertGreaterThan(model.compactPresentationSize.width, size.width)
+                XCTAssertEqual(resizes, 1)
+                model.toggleFocus()
+                XCTAssertEqual(model.compactPresentationSize, size)
+                XCTAssertEqual(resizes, 2)
+                model.onResize = nil
+                window.close()
             }
         }
     }

@@ -58,6 +58,9 @@ struct UtilitySwitcher: View {
         .onChange(of: model.dragging) { _, dragging in
             if dragging { hideNavigation() }
         }
+        .onChange(of: model.fileDragActive) { _, active in
+            if active { hideNavigation() }
+        }
         .onDisappear { dismissal?.cancel() }
     }
 
@@ -98,7 +101,7 @@ struct UtilitySwitcher: View {
      */
     private func revealNavigation() {
         dismissal?.cancel()
-        guard model.expanded, !model.dragging, !model.navigationRevealed else { return }
+        guard model.expanded, !model.dragging, !model.fileDragActive, !model.navigationRevealed else { return }
         model.navigationRevealed = true
         model.onResize?()
     }

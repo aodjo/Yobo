@@ -222,11 +222,57 @@ final class MusicTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(80))
         let reopened = await provider.requests.count
         XCTAssertGreaterThan(reopened, hidden)
-        model.select(.home)
+        model.select(.notes)
         let home = await provider.requests.count
         try await Task.sleep(for: .milliseconds(800))
         let afterHome = await provider.requests.count
         XCTAssertEqual(afterHome, home)
+    }
+
+    /**
+     * Verifies automatic Home music without replacing drafts or the saved utility.
+     *
+     * Playing music appears on an idle Home, pausing retains its controls, and
+     * typing immediately restores the composer. Other tasks remain authoritative.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports a forced task switch or missing music.
+     * @throws {Error} The asynchronous observation wait is interrupted.
+     * @example
+     * swift test --filter testIdleHomeShowsMusicAndTypingKeepsPriority
+     */
+    @MainActor func testIdleHomeShowsMusicAndTypingKeepsPriority() async throws {
+        let suite = "dev.aodjo.Yobo.ambient-music.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let provider = FixtureMusicProvider()
+        var snapshot = MusicSnapshot(player: .spotify, track: fixtureTrack("ambient"), playing: true)
+        await provider.setSnapshot(snapshot)
+        let store = MusicStore(provider: provider, lyricProvider: FixtureLyricsProvider())
+        let model = YoboModel(defaults: defaults, musicStore: store)
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.expanded = true
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(model.selected, .home)
+        XCTAssertTrue(model.homeShowsMusic)
+        XCTAssertEqual(model.expandedSize.height, Utility.music.height)
+        snapshot.playing = false
+        await provider.setSnapshot(snapshot)
+        await store.refresh()
+        XCTAssertTrue(model.homeShowsMusic)
+        model.beginComposing()
+        model.aiDraft = "작성 중인 질문"
+        XCTAssertFalse(model.homeShowsMusic)
+        model.expanded = false
+        model.expanded = true
+        XCTAssertTrue(model.composing)
+        XCTAssertEqual(model.aiDraft, "작성 중인 질문")
+        model.note = "이어 쓸 메모"
+        model.select(.notes)
+        model.expanded = false
+        model.expanded = true
+        XCTAssertEqual(model.selected, .notes)
+        XCTAssertEqual(model.note, "이어 쓸 메모")
+        XCTAssertFalse(model.homeShowsMusic)
     }
 
     /**

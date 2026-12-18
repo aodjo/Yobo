@@ -52,7 +52,7 @@ final class AIRequestTests: XCTestCase {
         let suite = "dev.aodjo.Yobo.request-tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         let client = RecordingAIClient()
-        let model = YoboModel(defaults: defaults, aiClient: client)
+        let model = YoboModel(defaults: defaults, aiClient: client, musicStore: isolatedMusicStore())
         defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
         model.aiDraft = " \n "
         model.submitAIQuestion()
@@ -95,7 +95,7 @@ final class AIRequestTests: XCTestCase {
         let suite = "dev.aodjo.Yobo.request-tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         let failure = RecordingAIClient(fails: true)
-        let model = YoboModel(defaults: defaults, aiClient: failure)
+        let model = YoboModel(defaults: defaults, aiClient: failure, musicStore: isolatedMusicStore())
         defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
         model.aiDraft = "실패해도 남는 질문"
         model.submitAIQuestion()
@@ -105,7 +105,7 @@ final class AIRequestTests: XCTestCase {
         XCTAssertEqual(model.aiDraft, "실패해도 남는 질문")
 
         let slow = RecordingAIClient(delay: .seconds(30))
-        let cancelled = YoboModel(defaults: defaults, aiClient: slow)
+        let cancelled = YoboModel(defaults: defaults, aiClient: slow, musicStore: isolatedMusicStore())
         defer { cancelled.shutdown() }
         cancelled.aiDraft = "취소할 질문"
         cancelled.submitAIQuestion()
@@ -143,7 +143,7 @@ final class AIRequestTests: XCTestCase {
     @MainActor func testCollapsedReplyStaysUnreadUntilViewed() async throws {
         let suite = "dev.aodjo.Yobo.request-tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        let model = YoboModel(defaults: defaults, aiClient: RecordingAIClient())
+        let model = YoboModel(defaults: defaults, aiClient: RecordingAIClient(), musicStore: isolatedMusicStore())
         defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
         model.expanded = true
         model.aiDraft = "닫은 뒤 도착할 질문"

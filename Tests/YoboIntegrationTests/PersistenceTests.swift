@@ -23,7 +23,7 @@ final class PersistenceTests: XCTestCase {
             _ = NSApplication.shared
             let suite = "dev.aodjo.Yobo.tests.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
-            let model = YoboModel(defaults: defaults)
+            let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
             for (notch, size) in [(CGFloat(0), YoboModel.minimalCompactSize), (CGFloat(185), CGSize(width: 185, height: 32))] {
                 model.notchWidth = notch
@@ -101,7 +101,7 @@ final class PersistenceTests: XCTestCase {
             _ = NSApplication.shared
             let suite = "dev.aodjo.Yobo.tests.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
-            let model = YoboModel(defaults: defaults)
+            let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             let panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isReleasedWhenClosed = false
             let canvas = IslandCanvas(model: model)
@@ -173,7 +173,7 @@ final class PersistenceTests: XCTestCase {
             let file = directory.appendingPathComponent("검증 파일.txt")
             let contents = Data("Yobo preserves original files.".utf8)
             try contents.write(to: file)
-            let first = YoboModel(defaults: defaults)
+            let first = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             first.note = "재실행 후에도 남아 있는 메모"
             first.select(.notes)
             first.add([directory])
@@ -181,7 +181,7 @@ final class PersistenceTests: XCTestCase {
             XCTAssertEqual(first.items.count, 2)
             first.shutdown()
 
-            let restored = YoboModel(defaults: defaults)
+            let restored = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             defer { restored.shutdown() }
             XCTAssertEqual(restored.note, first.note)
             XCTAssertEqual(restored.selected, .notes)
@@ -210,7 +210,7 @@ final class PersistenceTests: XCTestCase {
             let suite = "dev.aodjo.Yobo.tests.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
             defer { defaults.removePersistentDomain(forName: suite) }
-            let model = YoboModel(defaults: defaults)
+            let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             defer { model.shutdown() }
             model.add([URL(fileURLWithPath: "/tmp/yobo-missing-\(UUID().uuidString)")])
             XCTAssertTrue(model.items.isEmpty)
@@ -249,17 +249,17 @@ final class PersistenceTests: XCTestCase {
             defaults.set(try JSONEncoder().encode([folderReference]), forKey: "pinnedFolders")
             defaults.set(try JSONEncoder().encode([duplicateFolder, fileReference]), forKey: "shelfFiles")
 
-            let migrated = YoboModel(defaults: defaults)
+            let migrated = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             XCTAssertEqual(migrated.items.map(\.id), [folderReference.id, fileReference.id])
             XCTAssertNotNil(defaults.data(forKey: "dropfileItems"))
             migrated.shutdown()
 
-            let restored = YoboModel(defaults: defaults)
+            let restored = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             XCTAssertEqual(restored.items.map(\.id), [folderReference.id, fileReference.id])
             for item in restored.items { restored.remove(item) }
             restored.shutdown()
 
-            let cleared = YoboModel(defaults: defaults)
+            let cleared = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             defer { cleared.shutdown() }
             XCTAssertTrue(cleared.items.isEmpty)
             XCTAssertEqual(try Data(contentsOf: file), contents)

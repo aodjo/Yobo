@@ -17,7 +17,7 @@ final class AIComposerTests: XCTestCase {
     @MainActor func testClearingDraftRestoresEyesAndUndoResumesTyping() throws {
         let suite = "dev.aodjo.Yobo.composer-tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        let model = YoboModel(defaults: defaults)
+        let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
         let (window, editor) = try makeEditor(model: model)
         defer { window.close(); model.shutdown(); defaults.removePersistentDomain(forName: suite) }
         XCTAssertTrue(window.makeFirstResponder(editor))
@@ -58,7 +58,7 @@ final class AIComposerTests: XCTestCase {
     @MainActor func testBlankMarkedTextWaitsForCompositionToFinish() throws {
         let suite = "dev.aodjo.Yobo.composer-tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        let model = YoboModel(defaults: defaults)
+        let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
         let (window, editor) = try makeEditor(model: model)
         defer { window.close(); model.shutdown(); defaults.removePersistentDomain(forName: suite) }
         XCTAssertTrue(window.makeFirstResponder(editor))
@@ -87,7 +87,7 @@ final class AIComposerTests: XCTestCase {
     @MainActor func testSubmissionKeepsAnswerVisibleAfterDraftClear() throws {
         let suite = "dev.aodjo.Yobo.composer-tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        let model = YoboModel(defaults: defaults, aiClient: ComposerReplyClient())
+        let model = YoboModel(defaults: defaults, aiClient: ComposerReplyClient(), musicStore: isolatedMusicStore())
         let (window, editor) = try makeEditor(model: model)
         defer { window.close(); model.shutdown(); defaults.removePersistentDomain(forName: suite) }
         XCTAssertTrue(window.makeFirstResponder(editor))
@@ -115,7 +115,7 @@ final class AIComposerTests: XCTestCase {
         do {
             let suite = "dev.aodjo.Yobo.composer-tests.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
-            let model = YoboModel(defaults: defaults)
+            let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             model.select(.focus)
             let (window, editor) = try makeEditor(model: model)
             defer {
@@ -166,7 +166,7 @@ final class AIComposerTests: XCTestCase {
         do {
             let suite = "dev.aodjo.Yobo.composer-tests.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
-            let model = YoboModel(defaults: defaults)
+            let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             let (window, editor) = try makeEditor(model: model)
             defer {
                 window.close()
@@ -210,7 +210,7 @@ final class AIComposerTests: XCTestCase {
         do {
             let suite = "dev.aodjo.Yobo.composer-tests.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
-            let model = YoboModel(defaults: defaults)
+            let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             model.note = "별도 메모"
             model.toggleFocus()
             let (window, editor) = try makeEditor(model: model)
@@ -230,7 +230,7 @@ final class AIComposerTests: XCTestCase {
             XCTAssertEqual(collapses, 1)
             XCTAssertEqual(model.note, "별도 메모")
             XCTAssertTrue(model.focus.running)
-            let restored = YoboModel(defaults: defaults)
+            let restored = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             defer { restored.shutdown() }
             XCTAssertEqual(restored.aiDraft, model.aiDraft)
             XCTAssertTrue(restored.composing)

@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var height = Spring(34)
     private var detector = CommandDoubleTap()
     private var outsideClick = OutsideClickGesture()
+    private let fileDragMonitor = FileDragMonitor()
     private var suspendCollapse = false
     private var isFirstLaunch = false
 
@@ -93,6 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onResize = { [weak self] in self?.retarget() }
         model.onOpenSettings = { [weak self] in self?.openSettings() }
         model.onSuspendCollapse = { [weak self] suspended in self?.suspendCollapse = suspended }
+        fileDragMonitor.onBegin = { [weak self] in self?.model.beginFileDragPreview() }
+        fileDragMonitor.onEnd = { [weak self] in self?.model.endFileDragPreview() }
+        fileDragMonitor.onUpdate = { [weak self] in self?.updatePointerTracking() }
         configureScreen()
         panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Yobo"
@@ -153,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.notificationCenter.removeObserver($0)
         }
         springTimer?.invalidate()
+        fileDragMonitor.stop(notify: false)
         model.shutdown()
     }
 
@@ -166,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * open build/Yobo.app
      */
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        expand(showHome: true)
+        expand()
         return false
     }
 
@@ -221,7 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * @example
      * toggle()
      */
-    @objc private func toggle() { model.expanded ? collapse() : expand(showHome: true) }
+    @objc private func toggle() { model.expanded ? collapse() : expand() }
 
     /**
      * Expands the island, optionally granting it keyboard focus.
@@ -231,21 +236,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * File-drop reveals retain the source application's focus and drag session.
      *
      * @param {Bool} [activate=true] - Whether to activate Yobo and take keyboard focus.
-     * @param {Bool} [showHome=false] - Whether an explicit invocation should show Home.
      * @returns {Void} No value.
      * @example
      * expand()
      */
-    private func expand(activate: Bool = true, showHome: Bool = false) {
+    private func expand(activate: Bool = true) {
         guard !model.expanded else { return }
         outsideClick.reset()
         if let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = frontmost }
         if activate {
-            if model.hasUnreadAIAnswer { model.revealUnreadAIAnswer() }
-            else if showHome && !model.isAskingAI {
-                model.select(.home)
-            }
+            if model.selected == .home && model.hasUnreadAIAnswer { model.revealUnreadAIAnswer() }
         }
         model.expanded = true
         model.hovered = false
@@ -266,7 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * collapse()
      */
     func collapse() {
-        guard model.expanded, !suspendCollapse else { return }
+        guard model.expanded, !suspendCollapse, !model.fileDragActive else { return }
         outsideClick.reset()
         let shouldRestore = NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
         model.expanded = false
@@ -420,6 +421,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * handle(event, local: true)
      */
     private func handle(_ event: NSEvent, local: Bool) {
+        if event.type == .leftMouseDown && !local { fileDragMonitor.beginPress() }
+        if event.type == .leftMouseDragged || event.type == .leftMouseUp { fileDragMonitor.poll() }
+        if event.type == .keyDown && event.keyCode == 53 { fileDragMonitor.stop() }
         if local, let settings = settingsController?.window, event.window === settings {
             switch event.type {
             case .flagsChanged: break
@@ -440,6 +444,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updatePointerTracking()
         case .leftMouseUp:
             updatePointerTracking()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                if NSEvent.pressedMouseButtons & 1 == 0 { self?.model.endFileDragPreview() }
+            }
             if let canvas = panel.contentView as? IslandCanvas,
                outsideClick.end(outside: !canvas.containsIsland(at: NSEvent.mouseLocation)),
                !suspendCollapse && !model.dragging { collapse() }

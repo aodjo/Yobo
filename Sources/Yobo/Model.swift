@@ -93,7 +93,7 @@ final class YoboModel: ObservableObject {
     @Published var hovered = false
     @Published var selected: Utility {
         didSet {
-            defaults.set(selected.rawValue, forKey: "selectedUtility")
+            if fileDragReturnState == nil { defaults.set(selected.rawValue, forKey: "selectedUtility") }
             acknowledgeVisibleAIAnswer()
             synchronizeMusicObservation()
         }
@@ -105,13 +105,20 @@ final class YoboModel: ObservableObject {
     @Published var aiDraft: String {
         didSet { defaults.set(aiDraft, forKey: "aiDraft") }
     }
-    @Published var composing = false
+    @Published var composing = false {
+        didSet { synchronizeMusicObservation() }
+    }
+    @Published private(set) var homeShowsMusic = false
+    @Published private(set) var fileDragActive = false
     @Published var aiQuestion = ""
     @Published var aiAnswer = ""
     @Published var aiError: String?
     @Published var isAskingAI = false
     @Published var aiAnswerPresented = false {
-        didSet { acknowledgeVisibleAIAnswer() }
+        didSet {
+            acknowledgeVisibleAIAnswer()
+            synchronizeMusicObservation()
+        }
     }
     @Published var hasUnreadAIAnswer = false
     @Published var focus: FocusClock {
@@ -147,9 +154,10 @@ final class YoboModel: ObservableObject {
     private var timer: Timer?
     private var toastTask: Task<Void, Never>?
     private var accessedURLs: [URL] = []
+    private var fileDragReturnState: (utility: Utility, expanded: Bool, homeMusic: Bool)?
 
     var expandedSize: CGSize {
-        CGSize(width: 600, height: selected.height + (navigationRevealed ? Self.navigationRevealHeight : 0))
+        CGSize(width: 600, height: (selected == .home && homeShowsMusic ? Utility.music.height : selected.height) + (navigationRevealed ? Self.navigationRevealHeight : 0))
     }
     /**
      * Keeps the idle surface at the physical notch size without decorative wings.
@@ -209,6 +217,7 @@ final class YoboModel: ObservableObject {
         }
         saveFiles()
         music.onAuthorizationPending = { [weak self] pending in self?.onSuspendCollapse?(pending) }
+        music.onCurrentChange = { [weak self] _ in self?.reconcileMusicHome() }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
@@ -247,19 +256,83 @@ final class YoboModel: ObservableObject {
     }
 
     /**
-     * Starts music observation from model visibility rather than view callbacks.
+     * Observes music for its dedicated view and an idle Home without interrupting work.
      *
      * SwiftUI may recreate a music view while switching between loading and track
      * content. Those layout changes must not stop native playback observation.
-     * Collapsing the island or selecting another utility cancels it immediately.
+     * Drafts, answers, other utilities, and collapsed islands stop observation.
      *
      * @returns {Void} No value; the store starts and stops idempotently.
      * @example
      * synchronizeMusicObservation()
      */
     private func synchronizeMusicObservation() {
-        if expanded && selected == .music { music.start() }
+        reconcileMusicHome()
+        let idleHome = selected == .home && !composing && !aiAnswerPresented && !fileDragActive
+        if expanded && (selected == .music || idleHome) { music.start() }
         else { music.stop() }
+    }
+
+    /**
+     * Shows playing music on an idle Home while retaining controls after pausing.
+     *
+     * A draft, answer, or explicitly selected utility takes priority. Playback
+     * observation never changes the saved utility or opens the collapsed island.
+     *
+     * @returns {Void} No value; size changes retarget the existing native spring.
+     * @example
+     * reconcileMusicHome()
+     */
+    private func reconcileMusicHome() {
+        let available = music.current?.track != nil && (music.current?.playing == true || homeShowsMusic)
+        let show = selected == .home && !composing && !aiAnswerPresented && !fileDragActive && available
+        guard homeShowsMusic != show else { return }
+        withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.2)) { homeShowsMusic = show }
+        onResize?()
+    }
+
+    /**
+     * Reveals a temporary Dropfile target without changing the user's saved task.
+     *
+     * The original utility, expansion state, and idle music presentation return
+     * when the file is dropped elsewhere. Revealing never pins or moves a file.
+     *
+     * @returns {Void} No value; the native reveal callback preserves source-app focus.
+     * @example
+     * model.beginFileDragPreview()
+     */
+    func beginFileDragPreview() {
+        guard fileDragReturnState == nil else { return }
+        fileDragReturnState = (selected, expanded, homeShowsMusic)
+        fileDragActive = true
+        navigationRevealed = false
+        select(.dropfile)
+        onRevealForDrop?()
+    }
+
+    /**
+     * Restores the interrupted task or retains Dropfile after an accepted drop.
+     *
+     * Accepted providers keep the tray open for immediate dragging to another app.
+     * Cancelling a drag restores its previous state without changing any originals.
+     *
+     * @param {Bool} [accepted=false] - Whether the files were dropped onto Yobo.
+     * @returns {Void} No value; repeated drag-end callbacks are harmless.
+     * @example
+     * model.endFileDragPreview(accepted: true)
+     */
+    func endFileDragPreview(accepted: Bool = false) {
+        guard let previous = fileDragReturnState else { return }
+        fileDragReturnState = nil
+        fileDragActive = false
+        if accepted {
+            defaults.set(selected.rawValue, forKey: "selectedUtility")
+        } else {
+            homeShowsMusic = previous.homeMusic
+            selected = previous.utility
+            expanded = previous.expanded
+        }
+        onResize?()
     }
 
     /**
@@ -545,6 +618,7 @@ final class YoboModel: ObservableObject {
      */
     func acceptDrop(_ providers: [NSItemProvider]) -> Bool {
         let matching = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        if !matching.isEmpty { endFileDragPreview(accepted: true) }
         for provider in matching {
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { [weak self] item, _ in
                 let url: URL?

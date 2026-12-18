@@ -83,14 +83,16 @@ struct IslandView: View {
             }
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $model.dragging) { providers in
-            model.select(.dropfile)
-            model.onRevealForDrop?()
+            model.beginFileDragPreview()
             return model.acceptDrop(providers)
         }
         .onChange(of: model.dragging) { _, dragging in
             if dragging {
-                model.select(.dropfile)
-                model.onRevealForDrop?()
+                model.beginFileDragPreview()
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    if NSEvent.pressedMouseButtons & 1 == 0 { model.endFileDragPreview() }
+                }
             }
         }
     }
@@ -186,7 +188,12 @@ struct IslandView: View {
 
     @ViewBuilder private var utilityBody: some View {
         switch model.selected {
-        case .home: AIComposerHome(model: model)
+        case .home:
+            if model.homeShowsMusic {
+                MusicView(music: model.music, active: model.expanded,
+                          reducedMotion: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                    .transition(.opacity)
+            } else { AIComposerHome(model: model).transition(.opacity) }
         case .dropfile: DropfileView(model: model)
         case .focus: FocusView(model: model)
         case .notes: NotesView(model: model)
@@ -223,17 +230,17 @@ struct DropfileView: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 15)
-                .fill(model.dragging ? Palette.accent.opacity(0.10) : .white.opacity(0.025))
+                .fill((model.dragging || model.fileDragActive) ? Palette.accent.opacity(0.10) : .white.opacity(0.025))
             RoundedRectangle(cornerRadius: 15)
-                .stroke(model.dragging ? Palette.accent.opacity(0.7) : .white.opacity(0.11), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                .stroke((model.dragging || model.fileDragActive) ? Palette.accent.opacity(0.7) : .white.opacity(0.11), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
             if model.items.isEmpty {
                 Button { model.chooseFiles() } label: {
                     HStack(spacing: 14) {
                         Image(systemName: "tray.and.arrow.down")
                             .font(.system(size: 24, weight: .ultraLight))
                             .foregroundStyle(Palette.accent.opacity(0.8))
-                            .offset(y: model.dragging ? 3 : 0)
-                        Text(model.dragging ? "여기에 놓기" : "파일·폴더를 끌어놓거나 클릭")
+                            .offset(y: (model.dragging || model.fileDragActive) ? 3 : 0)
+                        Text((model.dragging || model.fileDragActive) ? "여기에 놓기" : "파일·폴더를 끌어놓거나 클릭")
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -261,7 +268,7 @@ struct DropfileView: View {
             }
         }
         .frame(height: 92)
-        .animation(.easeOut(duration: 0.18), value: model.dragging)
+        .animation(.easeOut(duration: 0.18), value: (model.dragging || model.fileDragActive))
         .help("고정 \(model.items.count)개 · 원본 유지")
     }
 }

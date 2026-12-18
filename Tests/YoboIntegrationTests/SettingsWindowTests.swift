@@ -45,7 +45,7 @@ final class SettingsWindowTests: XCTestCase {
             let frameKey = "NSWindow Frame \(frameName)"
             let legacyFrame = "584 549 560 230 0 0 1728 1084 "
             UserDefaults.standard.set(legacyFrame, forKey: frameKey)
-            let model = YoboModel(defaults: defaults)
+            let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             let controller = SettingsWindowController(model: model, frameAutosaveName: frameName)
             let window = try XCTUnwrap(controller.window)
             let content = try XCTUnwrap(window.contentView)

@@ -12,6 +12,7 @@ final class MusicStore: ObservableObject {
     private(set) var authorizing: MusicPlayer?
     @Published private(set) var error: String?
     var onAuthorizationPending: ((Bool) -> Void)?
+    var onCurrentChange: ((MusicSnapshot?) -> Void)?
     private let provider: any MusicProviding
     private let lyricProvider: any MusicLyricsProviding
     private var preferred: MusicPlayer?
@@ -209,6 +210,7 @@ final class MusicStore: ObservableObject {
     private func install(_ snapshot: MusicSnapshot?) {
         let changed = current?.identity != snapshot?.identity
         current = snapshot
+        onCurrentChange?(snapshot)
         if changed {
             lyricTask?.cancel(); lyricTask = nil
             artTask?.cancel(); artTask = nil

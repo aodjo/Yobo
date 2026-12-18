@@ -4,6 +4,52 @@ import XCTest
 
 final class AIComposerTests: XCTestCase {
     /**
+     * Verifies that the mounted keyboard receiver cannot intercept file drags.
+     *
+     * A saved draft and selection must remain invisible over Dropfile. A transient
+     * file preview releases draft focus, restores its contents afterwards, and
+     * leaves the native file-provider handoff available to the enclosing island.
+     *
+     * @returns {Void} No value; XCTest reports registered drop types or visible overlays.
+     * @throws {Error} The production editor or its scroll container cannot be found.
+     * @example
+     * swift test --filter testFilePreviewDoesNotExposeOrReplaceDraft
+     */
+    @MainActor func testFilePreviewDoesNotExposeOrReplaceDraft() throws {
+        let suite = "dev.aodjo.Yobo.composer-drag-tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+        model.aiDraft = "Keep this draft"
+        model.select(.dropfile)
+        let (window, editor) = try makeEditor(model: model)
+        defer { window.close(); model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        let scroll = try XCTUnwrap(editor.enclosingScrollView)
+        editor.selectAll(nil)
+        editor.updateDragTypeRegistration()
+        XCTAssertTrue(editor.registeredDraggedTypes.isEmpty)
+        XCTAssertEqual(scroll.alphaValue, 0)
+        model.select(.home)
+        model.beginComposing()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(scroll.alphaValue, 1)
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        model.beginFileDragPreview()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(scroll.alphaValue, 0)
+        XCTAssertFalse(editor.wantsFocus)
+        XCTAssertFalse(window.firstResponder === editor)
+        editor.updateDragTypeRegistration()
+        XCTAssertTrue(editor.registeredDraggedTypes.isEmpty)
+        XCTAssertEqual(model.aiDraft, "Keep this draft")
+        model.endFileDragPreview()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(model.selected, .home)
+        XCTAssertEqual(scroll.alphaValue, 1)
+        XCTAssertTrue(editor.wantsFocus)
+        XCTAssertEqual(editor.string, "Keep this draft")
+    }
+
+    /**
      * Verifies that clearing the native editor restores Home and undo resumes editing.
      *
      * The editor must remain mounted after becoming invisible so the next key and

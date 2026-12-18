@@ -138,7 +138,7 @@ struct IslandView: View {
             .frame(maxHeight: .infinity, alignment: .top)
             AIComposerEditor(text: $model.aiDraft,
                              presented: model.selected == .home && model.composing,
-                             wantsFocus: model.expanded && model.selected != .notes,
+                             wantsFocus: model.expanded && model.selected != .notes && !model.fileDragActive,
                              onBegin: model.beginComposing,
                              onDismiss: {
                                  if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.endComposing() }

@@ -85,6 +85,7 @@ struct AIComposerEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.drawsBackground = false
+        scroll.alphaValue = presented ? 1 : 0
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
@@ -132,6 +133,7 @@ struct AIComposerEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.text = $text
         context.coordinator.onEmpty = onEmpty
+        scroll.alphaValue = presented ? 1 : 0
         guard let editor = scroll.documentView as? AIComposerTextView else { return }
         editor.onBegin = onBegin
         editor.onDismiss = onDismiss
@@ -193,6 +195,18 @@ struct AIComposerEditor: NSViewRepresentable {
 final class AIComposerTextView: NSTextView {
     private let draftUndoManager = UndoManager()
     override var undoManager: UndoManager? { draftUndoManager }
+    /**
+     * Leaves native drag destinations to the island's file-reference handler.
+     *
+     * The keyboard receiver stays mounted across utilities. Registering text or
+     * file types here would let its invisible native view insert dropped paths
+     * and paint a selection over Dropfile. Typing and explicit paste remain native.
+     *
+     * @returns {NSPasteboard.PasteboardType[]} No drag types are accepted by this editor.
+     * @example
+     * editor.updateDragTypeRegistration()
+     */
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [] }
     var onBegin: () -> Void = {}
     var onDismiss: () -> Void = {}
     var onSubmit: () -> Void = {}

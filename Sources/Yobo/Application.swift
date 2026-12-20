@@ -459,7 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               !canvas.containsIsland(at: NSEvent.mouseLocation) else { return }
         if let settings = settingsController?.window, settings.isVisible,
            settings.frame.contains(NSEvent.mouseLocation) { return }
-        outsideClick.begin(outside: true, enabled: true)
+        outsideClick.begin(outside: true, enabled: true, at: NSEvent.mouseLocation)
         fileDragMonitor.beginPress()
     }
 
@@ -508,7 +508,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .mouseMoved, .rightMouseDragged:
             updatePointerTracking()
         case .leftMouseDragged:
-            outsideClick.drag()
+            outsideClick.move(to: NSEvent.mouseLocation)
             fileDragMonitor.poll()
             updatePointerTracking()
         case .leftMouseUp:
@@ -532,8 +532,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             detector.keyPressed()
             updatePointerTracking()
             if let canvas = panel.contentView as? IslandCanvas {
-                outsideClick.begin(outside: !canvas.containsIsland(at: NSEvent.mouseLocation),
-                                   enabled: model.expanded && !suspendCollapse && !model.dragging)
+                let point = NSEvent.mouseLocation
+                outsideClick.begin(outside: !canvas.containsIsland(at: point),
+                                   enabled: model.expanded && !suspendCollapse && !model.dragging, at: point)
             }
         case .rightMouseDown:
             outsideClick.reset()

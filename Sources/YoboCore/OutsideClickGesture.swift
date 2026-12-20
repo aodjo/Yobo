@@ -1,7 +1,9 @@
+import CoreGraphics
 import Foundation
 
 public struct OutsideClickGesture {
-    private var dismissOnRelease = false
+    private var pressOrigin: CGPoint?
+    private static let dragThreshold: CGFloat = 4 /** Ignore minor trackpad drift during a click. */
 
     /**
      * Creates a gesture with no pending outside click.
@@ -19,12 +21,29 @@ public struct OutsideClickGesture {
      *
      * @param {Bool} outside - Whether the press starts outside the painted island.
      * @param {Bool} enabled - Whether outside-click dismissal is currently allowed.
+     * @param {CGPoint} [at=.zero] - Screen position of the initial press.
      * @returns {Void} No value.
      * @example
      * gesture.begin(outside: true, enabled: true)
      */
-    public mutating func begin(outside: Bool, enabled: Bool) {
-        dismissOnRelease = outside && enabled
+    public mutating func begin(outside: Bool, enabled: Bool, at point: CGPoint = .zero) {
+        pressOrigin = outside && enabled ? point : nil
+    }
+
+    /**
+     * Distinguishes small movements during a click from an intentional drag.
+     *
+     * Distance is measured from the original press. Once a drag is recognized,
+     * returning to the starting point cannot turn it back into a click.
+     *
+     * @param {CGPoint} point - Current screen position in points.
+     * @returns {Void} No value. Confirmed file drags bypass this threshold.
+     * @example
+     * gesture.move(to: CGPoint(x: 2, y: 1))
+     */
+    public mutating func move(to point: CGPoint) {
+        guard let origin = pressOrigin else { return }
+        if hypot(point.x - origin.x, point.y - origin.y) >= Self.dragThreshold { drag() }
     }
 
     /**
@@ -37,7 +56,7 @@ public struct OutsideClickGesture {
      * @example
      * gesture.drag()
      */
-    public mutating func drag() { dismissOnRelease = false }
+    public mutating func drag() { reset() }
 
     /**
      * Resolves an ordinary outside click on release and clears the pending gesture.
@@ -48,7 +67,7 @@ public struct OutsideClickGesture {
      * let shouldClose = gesture.end(outside: true)
      */
     public mutating func end(outside: Bool) -> Bool {
-        let result = dismissOnRelease && outside
+        let result = pressOrigin != nil && outside
         reset()
         return result
     }
@@ -60,5 +79,5 @@ public struct OutsideClickGesture {
      * @example
      * gesture.reset()
      */
-    public mutating func reset() { dismissOnRelease = false }
+    public mutating func reset() { pressOrigin = nil }
 }

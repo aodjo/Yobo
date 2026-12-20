@@ -7,7 +7,10 @@ final class AccessSetupController {
     private let strip = NSPanel(contentRect: NSRect(origin: .zero, size: AccessStrip.size),
                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private var tracking: Timer?
-    private var target = AccessTarget()
+    private var session = AccessSession()
+    private var navigationMonitor: Any?
+    private var activationObserver: NSObjectProtocol?
+    private var press: CGPoint?
     private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 284, height: 236),
                                 styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
 
@@ -58,7 +61,33 @@ final class AccessSetupController {
             return
         }
         if panel.isVisible { panel.orderBack(nil) }
-        target = AccessTarget()
+        session = AccessSession()
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            MainActor.assumeIsolated {
+                guard let self, self.session.hasEnteredSettings,
+                      let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      app.bundleIdentifier != "com.apple.systempreferences" else { return }
+                self.stopTracking()
+            }
+        }
+        navigationMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .leftMouseUp, .otherMouseDown, .swipe, .keyDown]
+        ) { [weak self] event in
+            guard let self, self.tracking != nil else { return }
+            switch event.type {
+            case .leftMouseDown:
+                self.press = NSEvent.mouseLocation
+            case .leftMouseUp:
+                guard let start = self.press else { return }
+                self.press = nil
+                let end = NSEvent.mouseLocation
+                if hypot(end.x - start.x, end.y - start.y) < 5 { self.stopTracking() }
+            default:
+                self.stopTracking()
+            }
+        }
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else { timer.invalidate(); return }
@@ -80,6 +109,11 @@ final class AccessSetupController {
     private func stopTracking() {
         tracking?.invalidate()
         tracking = nil
+        if let navigationMonitor { NSEvent.removeMonitor(navigationMonitor) }
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        navigationMonitor = nil
+        activationObserver = nil
+        press = nil
         strip.orderOut(nil)
     }
 
@@ -98,13 +132,10 @@ final class AccessSetupController {
         let now = ProcessInfo.processInfo.systemUptime
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.bundleIdentifier == "com.apple.systempreferences" else {
-            strip.orderOut(nil)
-            if target.windowID == nil && now - target.started > 5 ||
-                target.windowID != nil && NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").isEmpty {
-                stopTracking()
-            }
+            if session.hasEnteredSettings || now - session.started > 5 { stopTracking() }
             return
         }
+        session.hasEnteredSettings = true
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         guard let primary = screens.first,
               let window = windows?.first(where: {
@@ -113,8 +144,7 @@ final class AccessSetupController {
               let id = window[kCGWindowNumber as String] as? CGWindowID,
               let bounds = window[kCGWindowBounds as String] as? NSDictionary,
               let rect = CGRect(dictionaryRepresentation: bounds), rect.width >= AccessStrip.size.width else {
-            strip.orderOut(nil)
-            if now - target.started > 5 { stopTracking() }
+            if session.windowID != nil || now - session.started > 5 { stopTracking() }
             return
         }
         var title = window[kCGWindowName as String] as? String
@@ -128,10 +158,12 @@ final class AccessSetupController {
                 title = value as? String
             }
         }
-        guard target.matches(id: id, title: title) else {
-            strip.orderOut(nil)
-            if target.windowID == nil && now - target.started > 5 { stopTracking() }
+        switch session.update(id: id, title: title, now: now) {
+        case .wait: return
+        case .end:
+            stopTracking()
             return
+        case .show: break
         }
         let frame = CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
         let anchor = CGPoint(x: frame.midX, y: frame.minY + 1)
@@ -145,32 +177,47 @@ final class AccessSetupController {
     }
 }
 
-struct AccessTarget {
+struct AccessSession {
+    enum Decision { case wait, show, end }
+
     let started = ProcessInfo.processInfo.systemUptime
+    var hasEnteredSettings = false
     private(set) var windowID: CGWindowID?
+    private var firstWindowTime: TimeInterval?
+    private var verified = false
+    private var sawDifferentPane = false
 
     /**
-     * Restricts the floating guide to the device control pane on every sample.
+     * Scopes the guide to one explicit request for the device control pane.
      *
-     * A deep link can initially expose the prior page. Never bind to that title
-     * or assume a hidden title means the same pane is still displayed.
+     * Before trust, macOS may redact the title. Allow a short, uninterrupted
+     * drag opportunity after the deep link settles. A known mismatch must never
+     * be treated as a redacted title, even during subsequent transitions.
      *
-     * @param {CGWindowID} id - Foreground System Settings window identifier.
-     * @param {String?} title - Current page title from Quartz or Accessibility.
-     * @returns {Bool} True only for a verified pane in the original window.
+     * @param {CGWindowID} id - Frontmost settings window.
+     * @param {String?} title - Current pane title when available.
+     * @param {TimeInterval} now - Monotonic sample time.
+     * @returns {Decision} Whether to await navigation, show the guide or end tracking.
      * @example
-     * let visible = target.matches(id: 42, title: "기기 제어 및 데이터 접근")
+     * let decision = session.update(id: 42, title: nil, now: ProcessInfo.processInfo.systemUptime)
      */
-    mutating func matches(id: CGWindowID, title: String?) -> Bool {
-        guard windowID == nil || windowID == id,
-              let name = title?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+    mutating func update(id: CGWindowID, title: String?, now: TimeInterval) -> Decision {
+        if let windowID, windowID != id { return .end }
+        if windowID == nil && now - started > 5 { return .end }
+        if firstWindowTime == nil { firstWindowTime = now }
+        let name = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         switch name {
         case "기기 제어 및 데이터 접근", "Device Control & Data Access", "Device Control and Data Access":
-            windowID = id
-            return true
+            verified = true
+        case "":
+            if verified || now - started >= 30 { return .end }
+            guard !sawDifferentPane, now - (firstWindowTime ?? now) >= 0.65 else { return .wait }
         default:
-            return false
+            sawDifferentPane = true
+            return windowID == nil ? .wait : .end
         }
+        windowID = id
+        return .show
     }
 }
 
@@ -201,7 +248,7 @@ struct AccessStrip: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            BundleDragIcon().frame(width: 42, height: 42)
+            BundleDragIcon(onDrop: close).frame(width: 42, height: 42)
                 .help("Yobo.app을 위 목록으로 드래그하세요")
             if model.trusted {
                 Label("Yobo 접근 허용됨", systemImage: "checkmark.circle.fill").foregroundStyle(.mint)
@@ -249,6 +296,8 @@ struct AccessSetupView: View {
 }
 
 struct BundleDragIcon: NSViewRepresentable {
+    var onDrop: (() -> Void)? = nil
+
     /**
      * Uses the running bundle's icon and file URL, including nonstandard installs.
      *
@@ -259,6 +308,7 @@ struct BundleDragIcon: NSViewRepresentable {
      */
     func makeNSView(context: Context) -> BundleDragView {
         let view = BundleDragView()
+        view.onDrop = onDrop
         view.isEnabled = true
         view.image = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
         view.imageScaling = .scaleProportionallyUpOrDown
@@ -279,6 +329,22 @@ struct BundleDragIcon: NSViewRepresentable {
 }
 
 final class BundleDragView: NSImageView, NSDraggingSource {
+    var onDrop: (() -> Void)?
+
+    /**
+     * Ends the guide after an accepted drop while allowing cancelled drags to retry.
+     *
+     * @param {NSDraggingSession} session - Completed AppKit drag.
+     * @param {NSPoint} screenPoint - Release point in screen coordinates.
+     * @param {NSDragOperation} operation - Operation accepted by the destination.
+     * @returns {Void} A drop does not itself grant a system permission.
+     * @example
+     * view.draggingSession(session, endedAt: point, operation: .copy)
+     */
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        if !operation.isEmpty { onDrop?() }
+    }
+
     /**
      * Allows a single drag while System Settings is the active app.
      *

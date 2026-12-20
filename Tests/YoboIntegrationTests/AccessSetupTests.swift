@@ -58,18 +58,35 @@ extension AccessSetupTests {
      * swift test --filter testGuideTarget
      */
     func testGuideTarget() {
-        var target = AccessTarget()
-        for title in [nil, "", "개인정보 보호 및 보안", "카메라", "손쉬운 사용", "Accessibility"] {
-            XCTAssertFalse(target.matches(id: 1, title: title))
-            XCTAssertNil(target.windowID)
-        }
-        XCTAssertTrue(target.matches(id: 2, title: "기기 제어 및 데이터 접근"))
-        XCTAssertFalse(target.matches(id: 1, title: "기기 제어 및 데이터 접근"))
+        var session = AccessSession()
+        let now = session.started
+        XCTAssertEqual(session.update(id: 1, title: "개인정보 보호 및 보안", now: now), .wait)
+        XCTAssertEqual(session.update(id: 1, title: nil, now: now + 1), .wait)
+        XCTAssertEqual(session.update(id: 2, title: "기기 제어 및 데이터 접근", now: now + 2), .show)
+        var changed = session
+        XCTAssertEqual(changed.update(id: 3, title: "기기 제어 및 데이터 접근", now: now + 3), .end)
         for title in [nil, " ", "개인정보 보호 및 보안", "카메라", "일반"] {
-            XCTAssertFalse(target.matches(id: 2, title: title))
+            var copy = session
+            XCTAssertEqual(copy.update(id: 2, title: title, now: now + 3), .end)
         }
-        XCTAssertTrue(target.matches(id: 2, title: "기기 제어 및 데이터 접근"))
-        var english = AccessTarget()
-        XCTAssertTrue(english.matches(id: 3, title: "Device Control & Data Access"))
+    }
+
+    /**
+     * Checks that initial setup can proceed once without permission to read titles.
+     *
+     * @returns {Void} XCTest reports premature display, stale tracking or an unbounded session.
+     * @example
+     * swift test --filter testRedactedSetup
+     */
+    func testRedactedSetup() {
+        var session = AccessSession()
+        let now = session.started
+        XCTAssertEqual(session.update(id: 5, title: nil, now: now), .wait)
+        XCTAssertEqual(session.update(id: 5, title: "", now: now + 1), .show)
+        var changed = session
+        XCTAssertEqual(changed.update(id: 5, title: "카메라", now: now + 2), .end)
+        XCTAssertEqual(session.update(id: 5, title: nil, now: now + 30), .end)
+        var stale = AccessSession()
+        XCTAssertEqual(stale.update(id: 1, title: nil, now: now + 6), .end)
     }
 }

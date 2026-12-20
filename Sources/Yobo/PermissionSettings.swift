@@ -4,33 +4,11 @@ import UniformTypeIdentifiers
 
 struct PermissionSettings: View {
     @ObservedObject var model: YoboModel
-    @State private var selectedProvider: String?
     @State private var expanded = Set(["calendar"])
     @State private var pickerError: String?
 
-    private var providers: [String] {
-        let primary = [AgentProvider.codex.rawValue, AgentProvider.claude.rawValue, model.apiProvider]
-        return primary + model.permissions.keys.filter { !primary.contains($0) }.sorted()
-    }
-
-    private var provider: String {
-        if let selectedProvider, providers.contains(selectedProvider) { return selectedProvider }
-        return model.permissionProvider
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text("권한을 설정할 Agent").fontWeight(.medium)
-                Spacer()
-                Picker("Agent", selection: Binding(get: { provider }, set: { selectedProvider = $0 })) {
-                    ForEach(providers, id: \.self) { name in
-                        Text(name.replacingOccurrences(of: "/chat/completions", with: "")).tag(name)
-                    }
-                }
-                .labelsHidden().frame(width: provider.hasPrefix("API") ? 260 : 128)
-                .help(provider)
-            }
             VStack(spacing: 8) {
                 group("Apple 캘린더", id: "calendar", bundle: "com.apple.iCal", symbol: "calendar",
                       entries: CalendarOperation.allCases.map { .calendar($0) })
@@ -39,7 +17,7 @@ struct PermissionSettings: View {
                 group("Yobo", id: "yobo", bundle: Bundle.main.bundleIdentifier, symbol: "sparkles",
                       entries: [.timer, .note, .panels])
             }
-            if provider == AgentProvider.codex.rawValue {
+            if model.agent == .codex {
                 VStack(spacing: 8) {
                     HStack {
                         Text("Mac 앱 조작").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary)
@@ -89,7 +67,7 @@ struct PermissionSettings: View {
      */
     private func group(_ title: String, id: String, bundle: String?, symbol: String, entries: [AgentPermission]) -> some View {
         let open = expanded.contains(id)
-        let destination = provider
+        let destination = model.permissionProvider
         return VStack(spacing: 0) {
             Button {
                 withAnimation(.easeInOut(duration: model.reduceMotion ? 0.05 : 0.18)) {

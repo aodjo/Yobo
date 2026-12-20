@@ -14,7 +14,20 @@ public struct FocusClock: Codable {
      * var clock = FocusClock(minutes: 15)
      */
     public init(minutes: Int = 25) {
-        duration = Double(minutes) * 60
+        self.init(seconds: minutes * 60)
+    }
+
+    /**
+     * Creates a paused session for a custom countdown.
+     *
+     * Nonpositive durations are clamped to keep progress calculations defined.
+     *
+     * @param {Int} seconds - The requested countdown in seconds.
+     * @example
+     * let clock = FocusClock(seconds: 90)
+     */
+    public init(seconds: Int) {
+        duration = Double(max(1, seconds))
         remaining = duration
     }
 

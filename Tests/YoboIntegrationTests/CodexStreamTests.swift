@@ -77,6 +77,31 @@ final class CodexStreamTests: XCTestCase {
     }
 
     /**
+     * Exercises the registered timer tool through a real JSONL subprocess.
+     *
+     * Out-of-range durations and a second mutation must be rejected while
+     * status remains readable after the first accepted start.
+     *
+     * @async
+     * @returns {Void} XCTest reports unexpected calls or results.
+     * @throws {Error} Fixture creation or transport failed.
+     * @example
+     * swift test --filter testTimerToolProtocol
+     */
+    func testTimerToolProtocol() async throws {
+        let directory = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let actions = LockedAIUpdates()
+        let client = LocalAgentClient(executableURL: directory.appendingPathComponent("codex")) { command, seconds in
+            actions.append("\(command.rawValue) \(seconds)")
+            return "ok"
+        }
+        let reply = try await client.answer(to: [AIMessage(role: "user", content: "timer-test")])
+        XCTAssertEqual(reply, "안녕하세요.")
+        XCTAssertEqual(actions.values, ["start 120", "status 0"])
+    }
+
+    /**
      * Verifies cancellation unblocks a native pipe read and terminates its child.
      *
      * @async
@@ -143,7 +168,9 @@ final class CodexStreamTests: XCTestCase {
         for line in sys.stdin:
             message = json.loads(line)
             identifier = message.get('id')
-            if identifier == 'tool-test':
+            if str(identifier).startswith('timer-'):
+                assert message['result']['success'] == (identifier in ['timer-1','timer-3'])
+            elif identifier == 'tool-test':
                 assert not message['result']['success']
                 assert message['result']['contentItems'][0]['text'] == 'Open the app first.'
                 print(json.dumps({'method': 'turn/completed', 'params': dict(prefix, turn={'status': 'completed'})}), flush=True)
@@ -152,12 +179,18 @@ final class CodexStreamTests: XCTestCase {
                 print(json.dumps({'id': 0, 'result': {}}), flush=True)
             elif identifier == 1:
                 assert message['params']['config']['web_search'] == 'live'
-                assert message['params']['dynamicTools'][0]['name'] == 'yobo_computer'
+                tools = message['params']['dynamicTools']
+                assert tools[0]['name'] == 'yobo_computer'
                 assert message['params']['ephemeral'] and message['params']['approvalPolicy'] == 'never'
                 print(json.dumps({'id': 1, 'result': {'thread': {'id': 'fixture-thread'}}}), flush=True)
             elif identifier == 2:
                 question = json.loads(message['params']['input'][0]['text'])[-1]['content']
                 prefix = {'threadId': 'fixture-thread', 'turnId': 'fixture-turn'}
+                if question == 'timer-test':
+                    assert tools[1]['name'] == 'yobo_timer'
+                    for i, (action, seconds) in enumerate([('start', 86401), ('start', 120), ('reset', 0), ('status', 0)]):
+                        args = dict(action=action, seconds=seconds)
+                        print(json.dumps({'id': 'timer-'+str(i), 'method': 'item/tool/call', 'params': dict(prefix, tool='yobo_timer', arguments=args)}), flush=True)
                 search = {'id': 'search', 'type': 'webSearch', 'query': '서울 날씨'}
                 print(json.dumps({'method': 'item/started', 'params': dict(prefix, item=search)}), flush=True)
                 search['action'] = {'type': 'openPage', 'url': 'https://example.org/path?private=1'}

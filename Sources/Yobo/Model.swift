@@ -183,10 +183,24 @@ final class YoboModel: ObservableObject {
         didSet { defaults.set(try? JSONEncoder().encode(apiConfiguration), forKey: "agentAPI") }
     }
     private let injectedClient: (any AIResponding)?
-    private var aiClient: any AIResponding {
+    /**
+     * Scopes local tool access to the active request and its selected provider.
+     *
+     * Late tool calls from a cancelled or replaced task cannot mutate the clock.
+     *
+     * @param {UUID} requestID - The turn that owns the tool.
+     * @returns {AIResponding} A transport for this turn only.
+     * @example
+     * let client = aiClient(for: requestID)
+     */
+    private func aiClient(for requestID: UUID) -> any AIResponding {
         if let injectedClient { return injectedClient }
         switch agent {
-        case .codex: return LocalAgentClient()
+        case .codex:
+            return LocalAgentClient { [weak self] command, seconds in
+                guard let self, self.aiRequestID == requestID, self.isAskingAI else { return nil }
+                return self.controlFocus(command, seconds: seconds)
+            }
         case .claude: return LocalAgentClient(cli: .claude)
         case .api: return ChatAPIClient(configuration: apiConfiguration)
         }
@@ -570,7 +584,7 @@ final class YoboModel: ObservableObject {
         activeAIConversationID = conversationID
         let priorMessages = aiMessages
         let messages = Array(priorMessages.suffix(40)) + [AIMessage(role: "user", content: question)]
-        let client = aiClient
+        let client = aiClient(for: requestID)
         aiRequestID = requestID
         aiQuestion = question
         aiAnswer = ""
@@ -584,22 +598,31 @@ final class YoboModel: ObservableObject {
         onResize?()
         aiTask = Task { [weak self] in
             do {
-                let reply = try await client.answer(to: messages, onUpdate: { [weak self] partial in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.aiRequestID == requestID, self.isAskingAI,
-                              partial.count >= self.aiAnswer.count else { return }
-                        self.aiActivity = nil
-                        self.aiAnswer = partial
-                    }
-                }, onActivity: { [weak self] label in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.aiRequestID == requestID, self.isAskingAI else { return }
-                        self.aiActivity = label
-                    }
-                })
+                guard self?.aiRequestID == requestID, !Task.isCancelled else { return }
+                let reply: String
+                let timerContext = priorMessages.last?.role == "assistant" && priorMessages.last?.content.hasPrefix("타이머") == true
+                let action = YoboAction.parse(question, timerContext: timerContext)
+                if let action, let self {
+                    reply = self.performLocal(action)
+                } else {
+                    reply = try await client.answer(to: messages, onUpdate: { [weak self] partial in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.aiRequestID == requestID, self.isAskingAI,
+                                  partial.count >= self.aiAnswer.count else { return }
+                            self.aiActivity = nil
+                            self.aiAnswer = partial
+                        }
+                    }, onActivity: { [weak self] label in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.aiRequestID == requestID, self.isAskingAI else { return }
+                            self.aiActivity = label
+                        }
+                    })
+                }
                 guard let self, self.aiRequestID == requestID, !Task.isCancelled else { return }
                 self.aiAnswer = reply
-                self.hasUnreadAIAnswer = !(self.expanded && self.selected == .home && self.aiAnswerPresented && !self.composing)
+                self.aiActivity = nil
+                self.hasUnreadAIAnswer = action?.navigates != true && !(self.expanded && self.selected == .home && self.aiAnswerPresented && !self.composing)
                 self.aiConversations.removeAll(where: { $0.id == conversationID })
                 self.aiConversations.insert(AIConversation(id: conversationID, updatedAt: Date(),
                     messages: Array((priorMessages + [AIMessage(role: "user", content: question), AIMessage(role: "assistant", content: reply)]).suffix(100))), at: 0)
@@ -799,6 +822,18 @@ final class YoboModel: ObservableObject {
         if focus.running && Int(ceil(focus.secondsLeft(at: current))) != secondsLeft { now = current }
         let permission = AXIsProcessTrusted()
         if permission != trusted { trusted = permission }
+        finishFocusIfNeeded(at: current)
+    }
+
+    /**
+     * Delivers completion feedback once even if a command arrives between ticks.
+     *
+     * @param {Date} current - The time used to reconcile the saved deadline.
+     * @returns {Void} No value. Completed sessions are persisted immediately.
+     * @example
+     * finishFocusIfNeeded(at: Date())
+     */
+    func finishFocusIfNeeded(at current: Date) {
         if focus.running && focus.secondsLeft(at: current) <= 0 && focus.tick(at: current) {
             NSSound(named: "Glass")?.play()
             saveFocus()

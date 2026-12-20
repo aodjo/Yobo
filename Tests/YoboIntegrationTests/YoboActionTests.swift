@@ -1,0 +1,95 @@
+import XCTest
+@testable import Yobo
+
+final class YoboActionTests: XCTestCase {
+    /**
+     * Runs a conversation with no configured API and checks real clock changes.
+     *
+     * The test covers all provider choices, context, persistence and cancellation
+     * without sending a message to a remote endpoint.
+     *
+     * @async
+     * @returns {Void} XCTest reports incorrect state or history.
+     * @throws {Error} Waiting for the local command was interrupted.
+     * @example
+     * swift test --filter testLocalFocusConversation
+     */
+    @MainActor func testLocalFocusConversation() async throws {
+        let suite = "Yobo.action.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        for (index, input) in ["1분 30초 타이머 맞춰줘", "얼마 남았어?", "잠깐 멈춰줘", "타이머 일시 정지",
+                               "타이머 재개해줘", "타이머 초기화해줘"].enumerated() {
+            model.agent = AgentProvider.allCases[index % 3]
+            model.aiDraft = input
+            model.submitAIQuestion()
+            for _ in 0..<50 where model.isAskingAI { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertFalse(model.isAskingAI)
+            XCTAssertNil(model.aiError)
+            XCTAssertEqual(model.focus.running, [0, 1, 4].contains(index))
+            XCTAssertEqual(model.focus.duration, 90)
+            XCTAssertTrue(model.aiAnswer.contains("타이머"))
+            XCTAssertEqual(model.aiMessages.count, (index + 1) * 2)
+            if index == 1 { XCTAssertTrue(model.aiAnswer.contains("남았어요")) }
+            if index == 2 {
+                let restored = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+                XCTAssertEqual(restored.focus.remaining, model.focus.remaining)
+                XCTAssertFalse(restored.focus.running)
+                restored.shutdown()
+            }
+        }
+        XCTAssertEqual(model.secondsLeft, 90)
+        model.aiDraft = "5분 타이머"
+        model.submitAIQuestion()
+        model.cancelAIQuestion()
+        await Task.yield()
+        XCTAssertFalse(model.focus.running)
+        XCTAssertEqual(model.focus.duration, 90)
+    }
+
+    /**
+     * Ensures explanations and negations are not interpreted as direct commands.
+     *
+     * @returns {Void} XCTest reports accidental matches or invalid durations.
+     * @example
+     * swift test --filter testActionBoundaries
+     */
+    func testActionBoundaries() {
+        for input in ["타이머 설정 방법 알려줘", "타이머 멈추지 마", "10분", "시작", "어제 10분 타이머", "3!", ""] {
+            XCTAssertNil(YoboAction.parse(input), input)
+        }
+        for input in ["25시간 타이머", "0초 타이머"] {
+            guard case .invalidDuration = YoboAction.parse(input) else { return XCTFail(input) }
+        }
+        guard case .timer(.start, 3605) = YoboAction.parse("요보야, 타이머 1시간 5초로 설정해 줘") else {
+            return XCTFail("Expected a composite duration")
+        }
+    }
+
+    /**
+     * Verifies navigation and append-only notes on an isolated model.
+     *
+     * @returns {Void} XCTest reports changes to existing text or missed navigation.
+     * @throws {Error} The command could not be parsed.
+     * @example
+     * swift test --filter testUtilityActions
+     */
+    @MainActor func testUtilityActions() throws {
+        let suite = "Yobo.utility.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.note = "첫 줄"
+        _ = model.performLocal(try XCTUnwrap(YoboAction.parse("메모: Call Sam")))
+        XCTAssertEqual(model.note, "첫 줄\nCall Sam")
+        for (input, utility) in [("음악 열어줘", Utility.music), ("메모 보여줘", .notes), ("드롭파일 열어", .dropfile), ("타이머 열어", .focus)] {
+            _ = model.performLocal(try XCTUnwrap(YoboAction.parse(input)))
+            XCTAssertEqual(model.selected, utility)
+        }
+        var opened = false
+        model.onOpenSettings = { opened = true }
+        _ = model.performLocal(try XCTUnwrap(YoboAction.parse("설정 열어줘")))
+        XCTAssertTrue(opened)
+    }
+}

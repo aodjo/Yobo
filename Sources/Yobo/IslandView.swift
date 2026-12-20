@@ -107,25 +107,45 @@ struct IslandView: View {
         Button { model.onToggle?() } label: {
             ZStack(alignment: .top) {
                 Color.clear
-                if awaitingApproval || model.focus.running || model.focus.completed {
-                    HStack(spacing: 0) {
-                        Spacer(minLength: model.notchWidth > 0 ? model.notchWidth + YoboModel.compactFocusWingWidth : 0)
-                        Text(awaitingApproval ? "승인" : model.focus.completed ? "✓" : model.timeLabel)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundStyle(Palette.accent).fixedSize()
-                            .frame(width: model.notchWidth > 0 ? YoboModel.compactFocusWingWidth : nil,
-                                   height: model.compactPresentationSize.height)
-                        if model.notchWidth == 0 { Spacer(minLength: 0) }
-                    }
-                    .frame(height: model.compactPresentationSize.height)
+                let readout = awaitingApproval || model.focus.running || model.focus.completed
+                if readout {
+                    Text(awaitingApproval ? "승인" : model.focus.completed ? "✓" : model.timeLabel)
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Palette.accent).fixedSize()
+                        .frame(width: YoboModel.compactFocusWingWidth, height: model.compactPresentationSize.height)
+                        .frame(maxWidth: .infinity, alignment: model.showsCompactAIStatus ? .leading : model.notchWidth > 0 ? .trailing : .center)
+                }
+                if model.showsCompactAIStatus {
+                    compactAIStatus
+                        .frame(width: YoboModel.compactAIWingWidth, height: model.compactPresentationSize.height)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .contentShape(IslandShape())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(awaitingApproval ? "컴퓨터 사용 승인 확인" : model.hasUnreadAIAnswer ? "새 AI 답변 열기" : "Yobo 열기")
+        .accessibilityLabel(awaitingApproval ? "컴퓨터 사용 승인 확인" : model.isAskingAI ? "AI 답변 생성 중" : model.hasUnreadAIAnswer ? "새 AI 답변 열기" : "Yobo 열기")
         .onChange(of: awaitingApproval) { _, _ in model.onResize?() }
+    }
+
+    private var compactAIStatus: some View {
+        let reduced = model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        return ZStack {
+            if model.isAskingAI {
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: model.expanded || reduced)) { tick in
+                    let phase = tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
+                    Circle().trim(from: 0, to: 0.74)
+                        .stroke(Palette.accent, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .rotationEffect(.degrees(reduced ? 0 : phase * 360))
+                }
+                .frame(width: 9, height: 9)
+            } else {
+                Circle().fill(Color(red: 0.2, green: 0.84, blue: 0.46))
+                    .frame(width: 7, height: 7)
+            }
+        }
+        .animation(reduced ? nil : .easeInOut(duration: 0.18), value: model.isAskingAI)
     }
 
     private var inlineCalculation: InstantCalculation? {

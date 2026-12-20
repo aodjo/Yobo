@@ -87,6 +87,7 @@ final class YoboModel: ObservableObject {
     static let aiTranscriptTop: CGFloat = 44
     private static let aiTranscriptMinimum: CGFloat = 84 /** Keeps short replies clear of the follow-up field. */
     private static let aiTranscriptMaximum: CGFloat = 140
+    static let compactAIWingWidth: CGFloat = 24 /** Keeps the status circle outside the camera cutout. */
     @Published private(set) var aiTranscriptHeight = YoboModel.aiTranscriptMinimum
     @Published var expanded = false {
         didSet {
@@ -130,7 +131,10 @@ final class YoboModel: ObservableObject {
     @Published var aiError: String?
     @Published private(set) var aiActivity: String?
     @Published var isAskingAI = false {
-        didSet { if !isAskingAI { aiActivity = nil } }
+        didSet {
+            if !isAskingAI { aiActivity = nil }
+            if !expanded && oldValue != isAskingAI { onResize?() }
+        }
     }
     @Published var aiAnswerPresented = false {
         didSet {
@@ -138,7 +142,9 @@ final class YoboModel: ObservableObject {
             synchronizeMusicObservation()
         }
     }
-    @Published var hasUnreadAIAnswer = false
+    @Published var hasUnreadAIAnswer = false {
+        didSet { if !expanded && oldValue != hasUnreadAIAnswer { onResize?() } }
+    }
     @Published private(set) var aiConversations: [AIConversation] = []
     @Published private(set) var activeAIConversationID: UUID?
     @Published var aiHistoryPresented = false {
@@ -210,20 +216,27 @@ final class YoboModel: ObservableObject {
         if selected == .home && aiThreadVisible { onResize?() }
     }
 
+    var showsCompactAIStatus: Bool { isAskingAI || hasUnreadAIAnswer }
+
     /**
-     * Keeps the idle surface at the physical notch size without decorative wings.
+     * Reserves only the space needed by live compact indicators.
      *
-     * Only an active or completed focus session reserves room for a readable
-     * timer. Resetting or pausing that session restores the minimal surface.
+     * The camera stays centered between equal wings. Displays without a notch
+     * can fit a single indicator inside the existing compact width.
      *
-     * @returns {CGSize} The compact dimensions required by current functional content.
+     * @returns {CGSize} The compact dimensions for the current display.
      * @example
      * let size = model.compactPresentationSize
      */
     var compactPresentationSize: CGSize {
-        guard focus.running || focus.completed || (isAskingAI && ComputerApproval.shared.pending != nil) else { return compactSize }
-        return CGSize(width: notchWidth > 0 ? max(compactSize.width, notchWidth + Self.compactFocusWingWidth * 2) : max(compactSize.width, 56),
-                      height: notchWidth > 0 ? compactSize.height : max(compactSize.height, 24))
+        let readout = focus.running || focus.completed || (isAskingAI && ComputerApproval.shared.pending != nil)
+        guard readout || showsCompactAIStatus else { return compactSize }
+        if notchWidth > 0 {
+            let wing = readout ? Self.compactFocusWingWidth : Self.compactAIWingWidth
+            return CGSize(width: max(compactSize.width, notchWidth + 2 * wing), height: compactSize.height)
+        }
+        return CGSize(width: readout ? max(compactSize.width, showsCompactAIStatus ? 72 : 56) : compactSize.width,
+                      height: max(compactSize.height, readout ? 24 : 16))
     }
     var secondsLeft: Int { Int(ceil(focus.secondsLeft(at: now))) }
     var timeLabel: String { String(format: "%02d:%02d", secondsLeft / 60, secondsLeft % 60) }

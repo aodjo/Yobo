@@ -146,11 +146,17 @@ final class AIRequestTests: XCTestCase {
         let model = YoboModel(defaults: defaults, aiClient: RecordingAIClient(), musicStore: isolatedMusicStore())
         defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
         model.expanded = true
+        model.notchWidth = 185
+        model.compactSize = CGSize(width: 185, height: 32)
         model.aiDraft = "닫은 뒤 도착할 질문"
         model.submitAIQuestion()
         model.expanded = false
+        let pendingSize = model.compactPresentationSize
+        XCTAssertTrue(model.showsCompactAIStatus)
+        XCTAssertEqual(pendingSize, CGSize(width: 233, height: 32))
         try await waitForReply(model)
         XCTAssertTrue(model.hasUnreadAIAnswer)
+        XCTAssertEqual(model.compactPresentationSize, pendingSize)
         model.select(.dropfile)
         model.resumeIsland(revealUnread: false)
         XCTAssertEqual(model.selected, .dropfile)
@@ -180,6 +186,8 @@ final class AIRequestTests: XCTestCase {
         XCTAssertTrue(model.aiAnswerPresented)
         XCTAssertEqual(model.aiDraft, "보존할 다음 초안")
         XCTAssertFalse(model.hasUnreadAIAnswer)
+        XCTAssertFalse(model.showsCompactAIStatus)
+        XCTAssertEqual(model.compactPresentationSize, model.compactSize)
         model.beginComposing()
         model.submitAIQuestion()
         try await waitForReply(model)

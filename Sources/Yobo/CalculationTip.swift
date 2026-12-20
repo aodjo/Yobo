@@ -3,6 +3,7 @@ import SwiftUI
 
 struct CalculationTip: View {
     let calculation: InstantCalculation
+    let showsEquals: Bool
     @State private var table: ExchangeRates?
     @State private var failed = false
     @State private var copied: String?
@@ -26,8 +27,8 @@ struct CalculationTip: View {
                     NSPasteboard.general.setString(result, forType: .string)
                     copied = result
                 } label: {
-                    HStack(spacing: 8) {
-                        Text("=").foregroundStyle(Palette.secondary)
+                    HStack(spacing: 5) {
+                        if showsEquals { Text("=").foregroundStyle(Palette.secondary) }
                         Text(result).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
                         if copied == result { Image(systemName: "checkmark").font(.system(size: 11)) }
                     }
@@ -44,7 +45,7 @@ struct CalculationTip: View {
         }
         .font(.system(size: 16, weight: .medium))
         .lineLimit(1)
-        .frame(maxWidth: 270, minHeight: 28, alignment: .trailing)
+        .frame(maxWidth: 270, minHeight: 28, alignment: .leading)
         .layoutPriority(1)
         .task(id: calculation) {
             copied = nil

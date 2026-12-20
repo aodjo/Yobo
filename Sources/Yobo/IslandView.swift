@@ -121,6 +121,19 @@ struct IslandView: View {
         .accessibilityLabel(model.hasUnreadAIAnswer ? "새 AI 답변 열기" : "Yobo 열기")
     }
 
+    private var inlineCalculation: InstantCalculation? {
+        guard model.selected == .home, !model.aiHistoryPresented,
+              model.composing || model.aiAnswerPresented else { return nil }
+        return model.calculation
+    }
+
+    private var expressionWidth: CGFloat? {
+        guard inlineCalculation != nil else { return nil }
+        let textWidth = (model.aiDraft as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width
+        let editorPadding: CGFloat = 12 /** Two native line fragment insets plus room for the caret. */
+        return ceil(textWidth) + editorPadding
+    }
+
     private var expandedContent: some View {
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
@@ -136,7 +149,7 @@ struct IslandView: View {
                 .frame(width: model.expandedSize.width, alignment: .top)
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 2) {
                 AIComposerEditor(text: $model.aiDraft,
                                  presented: model.selected == .home && !model.aiHistoryPresented && (model.composing || model.aiAnswerPresented),
                                  wantsFocus: model.expanded && model.selected != .notes && !model.fileDragActive && !model.aiHistoryPresented,
@@ -151,13 +164,13 @@ struct IslandView: View {
                                      else if !model.isAskingAI && !model.aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { model.beginComposing() }
                                  },
                                  onEmptyBackspace: model.finishEmptyDraft)
-                    .frame(height: model.aiEditorHeight)
-                if model.selected == .home, !model.aiHistoryPresented,
-                   model.composing || model.aiAnswerPresented, let calculation = model.calculation {
-                    CalculationTip(calculation: calculation)
+                    .frame(maxWidth: expressionWidth, minHeight: model.aiEditorHeight, maxHeight: model.aiEditorHeight)
+                if let calculation = inlineCalculation {
+                    CalculationTip(calculation: calculation, showsEquals: model.aiDraft.trimmingCharacters(in: .whitespaces).last != "=")
                         .transition(.opacity)
                 }
             }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, model.aiThreadVisible ? 35 : 27)
                 .padding(.top, model.aiEditorTop)
                 .allowsHitTesting(model.expanded && model.selected == .home && !model.aiHistoryPresented && (model.composing || model.aiAnswerPresented))

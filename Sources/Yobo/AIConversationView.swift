@@ -43,6 +43,8 @@ struct AIConversationToolbar: View {
 
 struct AIConversationHistory: View {
     @ObservedObject var model: YoboModel
+    @State private var expandedSession: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -52,28 +54,41 @@ struct AIConversationHistory: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 4) {
-                        ForEach(model.aiConversations) { conversation in
-                            Button { model.openAIConversation(conversation.id) } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(spacing: 12) {
-                                        Text(conversation.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                        Spacer(minLength: 8)
-                                        Text(conversation.updatedAt, format: .dateTime.month().day())
-                                            .font(.system(size: 10)).foregroundStyle(Palette.tertiary)
+                        ForEach(AIConversation.sessions(model.aiConversations), id: \.first?.id) { session in
+                            if let newest = session.first {
+                                let expanded = expandedSession == newest.id
+                                VStack(spacing: 0) {
+                                    HStack(spacing: 0) {
+                                        historyRow(newest)
+                                        if session.count > 1 {
+                                            Button {
+                                                withAnimation(reduceMotion || model.reduceMotion ? nil : .smooth(duration: 0.22)) {
+                                                    expandedSession = expanded ? nil : newest.id
+                                                }
+                                            } label: {
+                                                HStack(spacing: 6) {
+                                                    Text("\(session.count)").monospacedDigit()
+                                                    Image(systemName: "chevron.down")
+                                                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                                                }
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundStyle(Palette.accent)
+                                                .padding(.horizontal, 12).frame(minHeight: 40)
+                                                .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(SoftButtonStyle())
+                                            .accessibilityLabel("대화 \(session.count)개 \(expanded ? "접기" : "펼치기")")
+                                        }
                                     }
-                                    Text(conversation.messages.last?.content ?? "")
-                                        .font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(1)
+                                    if expanded {
+                                        ForEach(session.dropFirst()) { entry in
+                                            historyRow(entry).padding(.leading, 14)
+                                        }
+                                    }
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 12).padding(.vertical, 10)
-                                .background(.white.opacity(model.activeAIConversationID == conversation.id ? 0.06 : 0.025), in: RoundedRectangle(cornerRadius: 9))
-                                .contentShape(Rectangle())
+                                .background(.white.opacity(session.contains { $0.id == model.activeAIConversationID } ? 0.06 : 0.025),
+                                            in: RoundedRectangle(cornerRadius: 9))
                             }
-                            .buttonStyle(SoftButtonStyle())
-                            .contextMenu {
-                                Button("대화 삭제", role: .destructive) { model.deleteAIConversation(conversation.id) }
-                            }
-                            .accessibilityIdentifier("ai.conversation.\(conversation.id.uuidString)")
                         }
                     }
                 }
@@ -82,6 +97,43 @@ struct AIConversationHistory: View {
         .frame(height: 192)
         .accessibilityIdentifier("ai.history.list")
     }
+
+    /**
+     * Displays a single resumable conversation inside a history group.
+     *
+     * The latest reply is flattened for the preview. Opening and deleting use
+     * only this entry's identifier, including when its siblings are collapsed.
+     *
+     * @param {AIConversation} entry - The conversation to preview.
+     * @returns {some View} A compact row with a conversation-specific menu.
+     * @example
+     * historyRow(conversation)
+     */
+    private func historyRow(_ entry: AIConversation) -> some View {
+        let preview = entry.messages.last?.content ?? ""
+        return Button { model.openAIConversation(entry.id) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 12) {
+                    Text(entry.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(entry.updatedAt, format: .dateTime.month().day().hour().minute())
+                        .font(.system(size: 10)).foregroundStyle(Palette.tertiary)
+                }
+                Text((try? AttributedString(markdown: String(preview.prefix(240)))) ?? AttributedString(preview))
+                    .font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(1)
+                    .allowsHitTesting(false)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SoftButtonStyle())
+        .contextMenu {
+            Button("대화 삭제", role: .destructive) { model.deleteAIConversation(entry.id) }
+        }
+        .accessibilityIdentifier("ai.conversation.\(entry.id.uuidString)")
+    }
+
 }
 
 struct AIConversationTranscript: View {

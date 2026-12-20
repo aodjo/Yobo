@@ -4,6 +4,25 @@ import XCTest
 
 final class AIConversationTests: XCTestCase {
     /**
+     * Checks the idle boundary and preservation of individual conversations.
+     *
+     * Consecutive entries exactly thirty minutes apart stay together even
+     * when the entire session spans longer than thirty minutes.
+     *
+     * @returns {Void} No value. XCTest reports missing or reordered entries.
+     * @example
+     * swift test --filter testHistorySessionGrouping
+     */
+    func testHistorySessionGrouping() {
+        let rows = [0, 1800, 3600, 5401].map { age in
+            AIConversation(id: UUID(), updatedAt: Date(timeIntervalSince1970: Double(10000 - age)),
+                           messages: [AIMessage(role: "user", content: "Same title")])
+        }
+        XCTAssertEqual(AIConversation.sessions([]), [])
+        XCTAssertEqual(AIConversation.sessions(Array(rows.reversed())), [Array(rows.prefix(3)), [rows[3]]])
+    }
+
+    /**
      * Verifies that quitting mid-generation restores the unsent question on relaunch.
      *
      * Partial output must not be saved as completed conversation context, and a

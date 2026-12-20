@@ -49,6 +49,8 @@ struct PermissionSettings: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("macOS").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary)
                 HStack {
+                    BundleDragIcon().frame(width: 28, height: 28)
+                        .help("시스템 설정의 기기 제어 및 데이터 접근 목록으로 드래그하세요")
                     Text("기기 제어 및 데이터 접근")
                     Spacer()
                     if model.trusted {

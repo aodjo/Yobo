@@ -59,14 +59,17 @@ extension AccessSetupTests {
      */
     func testGuideTarget() {
         var target = AccessTarget()
-        let now = target.started + 1
-        XCTAssertFalse(target.matches(id: 1, title: "개인정보 보호 및 보안", now: now - 0.9))
-        XCTAssertTrue(target.matches(id: 1, title: "기기 제어 및 데이터 접근", now: now))
-        XCTAssertFalse(target.matches(id: 2, title: "기기 제어 및 데이터 접근", now: now))
-        XCTAssertFalse(target.matches(id: 1, title: "개인정보 보호 및 보안", now: now))
-        XCTAssertTrue(target.matches(id: 1, title: "기기 제어 및 데이터 접근", now: now))
-        var restricted = AccessTarget()
-        XCTAssertTrue(restricted.matches(id: 5, title: nil, now: now))
-        XCTAssertFalse(restricted.matches(id: 6, title: nil, now: now))
+        for title in [nil, "", "개인정보 보호 및 보안", "카메라", "손쉬운 사용", "Accessibility"] {
+            XCTAssertFalse(target.matches(id: 1, title: title))
+            XCTAssertNil(target.windowID)
+        }
+        XCTAssertTrue(target.matches(id: 2, title: "기기 제어 및 데이터 접근"))
+        XCTAssertFalse(target.matches(id: 1, title: "기기 제어 및 데이터 접근"))
+        for title in [nil, " ", "개인정보 보호 및 보안", "카메라", "일반"] {
+            XCTAssertFalse(target.matches(id: 2, title: title))
+        }
+        XCTAssertTrue(target.matches(id: 2, title: "기기 제어 및 데이터 접근"))
+        var english = AccessTarget()
+        XCTAssertTrue(english.matches(id: 3, title: "Device Control & Data Access"))
     }
 }

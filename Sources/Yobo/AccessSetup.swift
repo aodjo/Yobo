@@ -31,8 +31,8 @@ final class AccessSetupController {
         panel.title = "Yobo"
         panel.identifier = NSUserInterfaceItemIdentifier("yobo.accessSetup")
         panel.isReleasedWhenClosed = false
-        panel.isFloatingPanel = true
-        panel.level = .floating
+        panel.isFloatingPanel = false
+        panel.level = .normal
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.appearance = NSAppearance(named: .darkAqua)
@@ -57,7 +57,7 @@ final class AccessSetupController {
             panel.orderFrontRegardless()
             return
         }
-        panel.orderOut(nil)
+        if panel.isVisible { panel.orderBack(nil) }
         target = AccessTarget()
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
@@ -128,8 +128,9 @@ final class AccessSetupController {
                 title = value as? String
             }
         }
-        guard target.matches(id: id, title: title, now: now) else {
+        guard target.matches(id: id, title: title) else {
             strip.orderOut(nil)
+            if target.windowID == nil && now - target.started > 5 { stopTracking() }
             return
         }
         let frame = CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
@@ -137,36 +138,39 @@ final class AccessSetupController {
         let screen = screens.first { $0.frame.contains(anchor) } ?? screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) } ?? primary
         let origin = AccessStrip.origin(window: frame, visible: screen.visibleFrame)
         if strip.frame.origin != origin { strip.setFrameOrigin(origin) }
-        if !strip.isVisible { strip.orderFrontRegardless() }
+        if !strip.isVisible {
+            panel.orderOut(nil)
+            strip.orderFrontRegardless()
+        }
     }
 }
 
 struct AccessTarget {
     let started = ProcessInfo.processInfo.systemUptime
     private(set) var windowID: CGWindowID?
-    private var pane: String?
 
     /**
-     * Pins the guide to the window and pane opened by the setup link.
+     * Restricts the floating guide to the device control pane on every sample.
      *
-     * Allow navigation to settle before recording a localized title. When macOS
-     * withholds titles before authorization, use only the foreground window ID.
+     * A deep link can initially expose the prior page. Never bind to that title
+     * or assume a hidden title means the same pane is still displayed.
      *
-     * @param {CGWindowID} id - Frontmost System Settings window.
-     * @param {String?} title - Pane title when permitted by macOS.
-     * @param {TimeInterval} now - Monotonic time since boot.
-     * @returns {Bool} Whether this is the original permission destination.
+     * @param {CGWindowID} id - Foreground System Settings window identifier.
+     * @param {String?} title - Current page title from Quartz or Accessibility.
+     * @returns {Bool} True only for a verified pane in the original window.
      * @example
-     * let visible = target.matches(id: 42, title: "Accessibility", now: time)
+     * let visible = target.matches(id: 42, title: "기기 제어 및 데이터 접근")
      */
-    mutating func matches(id: CGWindowID, title: String?, now: TimeInterval) -> Bool {
-        if let windowID, windowID != id { return false }
-        let name = title.flatMap { $0.isEmpty ? nil : $0 }
-        if let pane { return name == pane }
-        guard now - started >= 0.65 else { return false }
-        windowID = id
-        pane = name
-        return true
+    mutating func matches(id: CGWindowID, title: String?) -> Bool {
+        guard windowID == nil || windowID == id,
+              let name = title?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        switch name {
+        case "기기 제어 및 데이터 접근", "Device Control & Data Access", "Device Control and Data Access":
+            windowID = id
+            return true
+        default:
+            return false
+        }
     }
 }
 
@@ -231,7 +235,7 @@ struct AccessSetupView: View {
             if model.trusted {
                 Label("Yobo 접근 허용됨", systemImage: "checkmark.circle.fill").foregroundStyle(.mint)
             } else {
-                Text("시스템 설정을 열고 창 아래의 Yobo 아이콘을\n앱 목록에 끌어 놓으세요.")
+                Text("시스템 설정에서 Yobo를 켜세요. 목록에 없으면\n위 아이콘을 앱 목록으로 끌어 놓으세요.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).lineSpacing(3)
             }
             HStack {

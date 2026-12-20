@@ -229,7 +229,13 @@ final class YoboModel: ObservableObject {
         }
         switch agent {
         case .codex:
-            return LocalAgentClient(macPolicy: { [weak self] bundle, access in
+            let webMode: CodexWebMode
+            switch policy(.webSearch, for: provider) {
+            case .allow: webMode = .live
+            case .ask: webMode = .ask
+            case .deny: webMode = .disabled
+            }
+            return LocalAgentClient(webMode: webMode, macPolicy: { [weak self] bundle, access in
                 guard let self, self.aiRequestID == requestID, self.isAskingAI else { return .deny }
                 if !self.managedApps.contains(bundle), NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil {
                     self.managedApps.append(bundle)

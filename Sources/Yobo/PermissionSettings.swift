@@ -12,6 +12,17 @@ struct PermissionSettings: View {
             VStack(spacing: 8) {
                 group("Apple 캘린더", id: "calendar", bundle: "com.apple.iCal", symbol: "calendar",
                       entries: CalendarOperation.allCases.map { .calendar($0) })
+                if model.agent == .codex {
+                    HStack(spacing: 10) {
+                        Image(systemName: "globe").font(.system(size: 17)).foregroundStyle(Palette.accent)
+                            .frame(width: 26, height: 26)
+                        Text(AgentPermission.webSearch.label).fontWeight(.semibold)
+                        Spacer()
+                        policyMenu(.webSearch)
+                    }
+                    .padding(.horizontal, 14).frame(height: 50)
+                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+                }
                 group("Spotify", id: "spotify", bundle: MusicPlayer.spotify.bundleID, symbol: "music.note",
                       entries: [.spotifyStatus, .spotifyPlayback])
                 group("Yobo", id: "yobo", bundle: Bundle.main.bundleIdentifier, symbol: "sparkles",
@@ -49,6 +60,25 @@ struct PermissionSettings: View {
             }
         }
         .font(.system(size: 13))
+    }
+
+    /**
+     * Binds one operation to the agent that owns the currently visible settings.
+     *
+     * @param {AgentPermission} entry - Permission displayed beside the menu.
+     * @returns {some View} The common three-choice menu with a status icon.
+     * @example
+     * policyMenu(.webSearch)
+     */
+    private func policyMenu(_ entry: AgentPermission) -> some View {
+        let destination = model.permissionProvider
+        let policy = model.policy(entry, for: destination)
+        return SettingsMenu(selection: Binding(
+            get: { model.policy(entry, for: destination) },
+            set: { model.setPolicy($0, for: entry, provider: destination) }),
+            title: entry.label, options: PermissionPolicy.allCases, width: 122,
+            symbol: policy == .ask ? "questionmark.circle" : policy == .allow ? "checkmark.circle.fill" : "minus.circle.fill",
+            tint: policy == .ask ? Palette.accent : policy == .allow ? .mint : .red) { $0.label }
     }
 
     /**
@@ -95,13 +125,7 @@ struct PermissionSettings: View {
                     HStack {
                         Text(entry.label)
                         Spacer()
-                        let policy = model.policy(entry, for: destination)
-                        SettingsMenu(selection: Binding(
-                            get: { model.policy(entry, for: destination) },
-                            set: { model.setPolicy($0, for: entry, provider: destination) }),
-                            title: entry.label, options: PermissionPolicy.allCases, width: 122,
-                            symbol: policy == .ask ? "questionmark.circle" : policy == .allow ? "checkmark.circle.fill" : "minus.circle.fill",
-                            tint: policy == .ask ? Palette.accent : policy == .allow ? .mint : .red) { $0.label }
+                        policyMenu(entry)
                     }
                     .frame(height: 44).padding(.leading, 50).padding(.trailing, 14)
                 }

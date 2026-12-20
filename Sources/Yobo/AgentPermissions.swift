@@ -19,6 +19,7 @@ enum MacAccess: String, Codable, CaseIterable, Sendable {
 
 enum AgentPermission: Hashable, Codable, Sendable {
     case calendar(CalendarOperation)
+    case webSearch
     case spotifyStatus, spotifyPlayback
     case timer, note, panels
     case mac(String, MacAccess)
@@ -32,6 +33,7 @@ enum AgentPermission: Hashable, Codable, Sendable {
 
     var label: String {
         switch self {
+        case .webSearch: return "웹 검색"
         case .calendar(let operation): return operation.label
         case .spotifyStatus: return "재생 상태 조회"
         case .spotifyPlayback: return "곡 검색 및 재생 제어"
@@ -71,6 +73,7 @@ enum AgentPermission: Hashable, Codable, Sendable {
         guard approval.pending == nil else { throw AgentError("다른 작업의 승인을 기다리고 있어요.") }
         let app: String
         switch self {
+        case .webSearch: app = "Yobo"
         case .calendar: app = "Apple 캘린더"
         case .spotifyStatus, .spotifyPlayback: app = "Spotify"
         default: app = "Yobo"

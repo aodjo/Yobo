@@ -4,6 +4,32 @@ import XCTest
 
 final class CodexStreamTests: XCTestCase {
     /**
+     * Verifies search restrictions at both launch and thread creation.
+     *
+     * Only the approval mode advertises a gated tool. The isolated search
+     * process receives neither app control nor utility tools.
+     *
+     * @async
+     * @returns {Void} XCTest reports an unexpected tool or mode.
+     * @throws {Error} The CLI fixture detected a configuration mismatch.
+     * @example
+     * swift test --filter testWebSearchModes
+     */
+    func testWebSearchModes() async throws {
+        let directory = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for (mode, name) in [(CodexWebMode.disabled, "disabled"), (.ask, "ask"), (.searchOnly, "isolated")] {
+            let client = LocalAgentClient(executableURL: directory.appendingPathComponent("codex"), webMode: mode,
+                                          yoboHandler: { _ in XCTFail("Unexpected call"); return nil })
+            let reply = try await client.answer(to: [AIMessage(role: "user", content: "web-" + name)])
+            XCTAssertEqual(reply, "ok")
+        }
+        XCTAssertNil(YoboAction.decode("yobo_web_search", ["query": "weather"]))
+        XCTAssertNil(YoboAction.decode("yobo_web_search", ["query": " "], webSearch: true))
+        XCTAssertNotNil(YoboAction.decode("yobo_web_search", ["query": "weather"], webSearch: true))
+    }
+
+    /**
      * Verifies that a rejected preview cannot authorize another action.
      *
      * The worker must stop before launching an app. Cancellation must also
@@ -165,7 +191,7 @@ final class CodexStreamTests: XCTestCase {
         let script = #"""
         #!/usr/bin/env python3
         import json, sys, time
-        assert 'mcp_servers={}' in sys.argv and 'stdio://' in sys.argv and '--search' in sys.argv
+        assert 'mcp_servers={}' in sys.argv and 'stdio://' in sys.argv
         for line in sys.stdin:
             message = json.loads(line)
             identifier = message.get('id')
@@ -179,14 +205,23 @@ final class CodexStreamTests: XCTestCase {
                 assert message['params']['capabilities']['experimentalApi']
                 print(json.dumps({'id': 0, 'result': {}}), flush=True)
             elif identifier == 1:
-                assert message['params']['config']['web_search'] == 'live'
+                mode = message['params']['config']['web_search']
+                assert ('--search' in sys.argv) == (mode == 'live')
+                assert ('web_search="' + mode + '"') in sys.argv
                 tools = message['params']['dynamicTools']
-                assert tools[0]['name'] == 'yobo_computer'
                 assert message['params']['ephemeral'] and message['params']['approvalPolicy'] == 'never'
                 print(json.dumps({'id': 1, 'result': {'thread': {'id': 'fixture-thread'}}}), flush=True)
             elif identifier == 2:
                 question = json.loads(message['params']['input'][0]['text'])[-1]['content']
                 prefix = {'threadId': 'fixture-thread', 'turnId': 'fixture-turn'}
+                if question.startswith('web-'):
+                    assert mode == ('live' if question == 'web-isolated' else 'disabled')
+                    assert ('yobo_web_search' in [t['name'] for t in tools]) == (question == 'web-ask')
+                    assert (not tools) == (question == 'web-isolated')
+                    print(json.dumps({'method':'item/completed', 'params':dict(prefix, item={'type':'agentMessage','id':'answer','text':'ok'})}), flush=True)
+                    print(json.dumps({'method':'turn/completed', 'params':dict(prefix, turn={'status':'completed'})}), flush=True)
+                    continue
+                assert mode == 'live' and tools[0]['name'] == 'yobo_computer'
                 if question == 'timer-test':
                     assert tools[1]['name'] == 'yobo_timer'
                     for i, (action, seconds) in enumerate([('start', 86401), ('start', 120), ('reset', 0), ('status', 0)]):

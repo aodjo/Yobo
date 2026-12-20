@@ -37,6 +37,7 @@ enum YoboAction: Sendable {
     case calendar(CalendarRequest)
     case calendarChange(CalendarChange)
     case spotify(SpotifyRequest)
+    case webSearch(String)
 
     static var instructions: String {
         """
@@ -70,6 +71,7 @@ enum YoboAction: Sendable {
     }
 
     var isReadOnly: Bool {
+        if case .webSearch = self { return true }
         if case .spotify(let request) = self { return request.action == .status }
         if case .calendar(let request) = self { return request.title == nil }
         if case .timer(.status, _) = self { return true }
@@ -78,6 +80,7 @@ enum YoboAction: Sendable {
 
     var activity: String {
         switch self {
+        case .webSearch(let query): return "웹 검색 · " + query
         case .spotify(let request):
             return [.play, .another].contains(request.action) ? "Spotify에서 곡 찾는 중" : "Spotify 재생 상태 확인 중"
         case .calendarChange(let change): return "캘린더 \(change.operation.label) 중"
@@ -97,12 +100,18 @@ enum YoboAction: Sendable {
      *
      * @param {String} name - A registered Yobo function name.
      * @param {Object} arguments - Decoded provider arguments.
+     * @param {Bool} [webSearch=false] - Whether the turn registered the gated search tool.
      * @returns {YoboAction?} The validated operation or nil for invalid input.
      * @example
      * let action = YoboAction.decode("yobo_note", ["text": "Meeting at 4"])
      */
-    static func decode(_ name: String, _ arguments: [String: Any]) -> YoboAction? {
+    static func decode(_ name: String, _ arguments: [String: Any], webSearch: Bool = false) -> YoboAction? {
         switch name {
+        case "yobo_web_search" where webSearch:
+            guard arguments.count == 1, let raw = arguments["query"] as? String else { return nil }
+            let query = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty, query.count <= 500 else { return nil }
+            return .webSearch(query)
         case "yobo_spotify": return SpotifyRequest(arguments: arguments).map { .spotify($0) }
         case "yobo_calendar_change": return CalendarChange(arguments: arguments).map { .calendarChange($0) }
         case "yobo_calendar": return CalendarRequest(arguments: arguments).map { .calendar($0) }
@@ -145,6 +154,12 @@ extension YoboModel {
      */
     func performLocal(_ action: YoboAction, provider: String, calendarSession: CalendarSession = CalendarSession()) async throws -> String? {
         switch action {
+        case .webSearch(let query):
+            guard provider == AgentProvider.codex.rawValue else { throw AgentError("Codex에서만 웹 검색을 사용할 수 있어요.") }
+            try await AgentPermission.webSearch.authorize(provider: provider, detail: query, model: self)
+            try Task.checkCancellation()
+            let search = LocalAgentClient(webMode: .searchOnly)
+            return try await search.answer(to: [AIMessage(role: "user", content: query)])
         case .spotify(let request):
             let permission: AgentPermission = request.action == .status ? .spotifyStatus : .spotifyPlayback
             let query = [request.artist, request.title].filter { !$0.isEmpty }.joined(separator: " · ")

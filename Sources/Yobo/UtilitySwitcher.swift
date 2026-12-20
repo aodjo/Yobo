@@ -10,43 +10,38 @@ struct UtilitySwitcher: View {
         model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
+    private var historySelected: Bool { model.selected == .home && model.aiHistoryPresented }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             Color.clear
             HStack(spacing: 10) {
-                HStack(spacing: 10) {
-                    ForEach([Utility.dropfile, .focus, .music], id: \.self) { utility in
-                        utilityButton(utility)
-                    }
+                ForEach([Utility.dropfile, .focus, .music, .notes], id: \.self) { utility in
+                    utilityButton(utility)
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                utilityButton(.home)
-                HStack(spacing: 10) {
-                    utilityButton(.notes)
-                    Button {
-                        model.select(.home)
-                        model.aiHistoryPresented = true
-                    } label: {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 14, weight: .regular))
-                            .foregroundStyle(Palette.secondary)
-                            .frame(width: 28, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(SoftButtonStyle()).disabled(model.isAskingAI)
-                    .help("이전 대화").accessibilityLabel("이전 대화").accessibilityIdentifier("ai.history.open")
-                    Button { model.onOpenSettings?() } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 14, weight: .regular))
-                            .foregroundStyle(Palette.secondary)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(SoftButtonStyle())
-                    .help("설정")
-                    .accessibilityLabel("설정")
-                    .accessibilityIdentifier("settings.open")
+                Button {
+                    if historySelected { model.returnToIdleHome() }
+                    else { model.toggleAIHistory() }
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(historySelected ? Palette.accent : Palette.secondary)
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(SoftButtonStyle()).disabled(model.isAskingAI)
+                .accessibilityAddTraits(historySelected ? .isSelected : [])
+                .help("이전 대화").accessibilityLabel("이전 대화").accessibilityIdentifier("ai.history.open")
+                Button { model.onOpenSettings?() } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(Palette.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SoftButtonStyle())
+                .help("설정")
+                .accessibilityLabel("설정")
+                .accessibilityIdentifier("settings.open")
             }
             .padding(.bottom, 12)
             .opacity(model.navigationRevealed ? 1 : 0)
@@ -76,7 +71,7 @@ struct UtilitySwitcher: View {
     }
 
     /**
-     * Builds one utility icon while keeping Home centered between the side groups.
+     * Builds a utility button that returns to idle Home when selected again.
      *
      * @param {Utility} utility - The destination to select.
      * @returns {some View} A compact icon with hover and accessibility feedback.
@@ -84,7 +79,7 @@ struct UtilitySwitcher: View {
      * utilityButton(.music)
      */
     private func utilityButton(_ utility: Utility) -> some View {
-        Button { model.select(utility) } label: {
+        Button { model.toggleUtility(utility) } label: {
             Image(systemName: utility.symbol)
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(model.selected == utility ? Palette.accent : Palette.secondary)

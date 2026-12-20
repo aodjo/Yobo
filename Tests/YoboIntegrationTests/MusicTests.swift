@@ -317,9 +317,18 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(model.selected, .home)
         XCTAssertTrue(model.homeShowsMusic)
         XCTAssertEqual(model.expandedSize.height, Utility.music.height)
+        model.toggleUtility(.focus)
+        XCTAssertFalse(model.homeShowsMusic)
+        model.toggleUtility(.focus)
+        for _ in 0..<100 where !store.hasLoaded {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(store.hasLoaded)
+        XCTAssertTrue(model.homeShowsMusic)
         snapshot.playing = false
         await provider.setSnapshot(snapshot)
         await store.refresh()
+        XCTAssertEqual(store.current?.playing, false)
         XCTAssertTrue(model.homeShowsMusic)
         model.beginComposing()
         model.aiDraft = "작성 중인 질문"
@@ -335,6 +344,21 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(model.selected, .notes)
         XCTAssertEqual(model.note, "이어 쓸 메모")
         XCTAssertFalse(model.homeShowsMusic)
+        model.toggleUtility(.notes)
+        XCTAssertEqual(model.selected, .home)
+        XCTAssertFalse(model.composing)
+        XCTAssertFalse(model.homeShowsMusic)
+        XCTAssertEqual(model.note, "이어 쓸 메모")
+        XCTAssertEqual(model.aiDraft, "작성 중인 질문")
+        model.toggleAIHistory()
+        model.toggleUtility(.dropfile)
+        XCTAssertFalse(model.aiHistoryPresented)
+        model.toggleAIHistory()
+        XCTAssertTrue(model.aiHistoryPresented)
+        model.returnToIdleHome()
+        XCTAssertFalse(model.aiHistoryPresented)
+        XCTAssertEqual(model.homeHeight, Utility.home.height)
+        XCTAssertEqual(model.aiDraft, "작성 중인 질문")
     }
 
     /**

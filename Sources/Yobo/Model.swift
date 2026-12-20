@@ -313,6 +313,42 @@ final class YoboModel: ObservableObject {
     }
 
     /**
+     * Toggles a footer utility without changing programmatic selection behavior.
+     *
+     * Leaving history clears its presentation so it cannot block typing in the
+     * next utility. Selecting an active utility restores the idle surface.
+     *
+     * @param {Utility} utility - The footer destination that was pressed.
+     * @returns {Void} No value.
+     * @example
+     * model.toggleUtility(.notes)
+     */
+    func toggleUtility(_ utility: Utility) {
+        guard selected != utility else {
+            returnToIdleHome()
+            return
+        }
+        select(utility)
+        if aiHistoryPresented { aiHistoryPresented = false }
+    }
+
+    /**
+     * Returns to automatic music or eyes without clearing saved work.
+     *
+     * Dismisses the composer before switching surfaces to avoid briefly showing
+     * an old draft. A pending response keeps its cancellation control available.
+     *
+     * @returns {Void} No value. Drafts, notes and conversation history survive.
+     * @example
+     * model.returnToIdleHome()
+     */
+    func returnToIdleHome() {
+        if !isAskingAI && (composing || aiAnswerPresented) { endComposing() }
+        if aiHistoryPresented { aiHistoryPresented = false }
+        select(.home)
+    }
+
+    /**
      * Observes music for its dedicated view and an idle Home without interrupting work.
      *
      * SwiftUI may recreate a music view while switching between loading and track
@@ -517,8 +553,9 @@ final class YoboModel: ObservableObject {
      */
     func toggleAIHistory() {
         guard !isAskingAI else { return }
+        let showingHistory = selected == .home && aiHistoryPresented
         select(.home)
-        aiHistoryPresented.toggle()
+        aiHistoryPresented = !showingHistory
     }
 
     /**

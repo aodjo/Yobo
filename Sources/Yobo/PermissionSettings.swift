@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct PermissionSettings: View {
     @ObservedObject var model: YoboModel
-    @State private var expanded = Set(["calendar"])
+    @State private var expanded = Set<String>()
+    @State private var showingApps = false
     @State private var pickerError: String?
 
     var body: some View {
@@ -29,22 +29,24 @@ struct PermissionSettings: View {
                 group("Yobo", id: "yobo", bundle: Bundle.main.bundleIdentifier, symbol: "sparkles",
                       entries: [.timer, .note, .panels])
             }
-            if model.agent == .codex {
-                VStack(spacing: 8) {
-                    HStack {
-                        Text("Mac 앱 조작").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary)
-                        Spacer()
-                        Button { chooseApp() } label: { Label("앱 추가", systemImage: "plus") }
-                            .buttonStyle(SettingsButtonStyle())
-                    }
-                    ForEach(model.managedApps, id: \.self) { bundle in
-                        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
-                        let title = url.map { FileManager.default.displayName(atPath: $0.path) } ?? bundle
-                        group(title, id: "mac." + bundle, bundle: bundle, symbol: "macwindow",
-                              entries: MacAccess.allCases.map { .mac(bundle, $0) })
-                    }
-                    if let pickerError { Text(pickerError).foregroundStyle(.secondary) }
+            VStack(spacing: 8) {
+                HStack {
+                    Text("기기 제어 및 데이터 접근 · Codex").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary)
+                    Spacer()
+                    Button { showingApps = true } label: { Label("앱 추가", systemImage: "plus") }
+                        .buttonStyle(SettingsButtonStyle())
                 }
+                AppDropTarget(accept: addApps)
+                ForEach(model.managedApps, id: \.self) { bundle in
+                    let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
+                    let title = url.map { FileManager.default.displayName(atPath: $0.path) } ?? bundle
+                    group(title, id: "mac." + bundle, bundle: bundle, symbol: "macwindow",
+                          entries: MacAccess.allCases.map { .mac(bundle, $0) })
+                }
+                if let pickerError { Text(pickerError).foregroundStyle(.secondary) }
+            }
+            .sheet(isPresented: $showingApps) {
+                PermissionAppPicker(managed: model.managedApps, accept: addApps)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("macOS").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary)
@@ -64,7 +66,22 @@ struct PermissionSettings: View {
     }
 
     /**
-     * Binds one operation to the agent that owns the currently visible settings.
+     * Resolves the owner of an operation for both edits and resets.
+     *
+     * Only Codex currently supports native Mac control.
+     *
+     * @param {AgentPermission} entry - Operation displayed in a permission card.
+     * @returns {String} Provider key used to persist the decision.
+     * @example
+     * let owner = provider(for: .mac("com.apple.finder", .inspect))
+     */
+    private func provider(for entry: AgentPermission) -> String {
+        if case .mac = entry { return AgentProvider.codex.rawValue }
+        return model.permissionProvider
+    }
+
+    /**
+     * Binds Mac operations to Codex and other permissions to the active agent.
      *
      * @param {AgentPermission} entry - Permission displayed beside the menu.
      * @returns {some View} The common three-choice menu with a status icon.
@@ -72,7 +89,7 @@ struct PermissionSettings: View {
      * policyMenu(.webSearch)
      */
     private func policyMenu(_ entry: AgentPermission) -> some View {
-        let destination = model.permissionProvider
+        let destination = provider(for: entry)
         let policy = model.policy(entry, for: destination)
         return SettingsMenu(selection: Binding(
             get: { model.policy(entry, for: destination) },
@@ -98,7 +115,6 @@ struct PermissionSettings: View {
      */
     private func group(_ title: String, id: String, bundle: String?, symbol: String, entries: [AgentPermission]) -> some View {
         let open = expanded.contains(id)
-        let destination = model.permissionProvider
         return VStack(spacing: 0) {
             Button {
                 withAnimation(.easeInOut(duration: model.reduceMotion ? 0.05 : 0.18)) {
@@ -134,7 +150,7 @@ struct PermissionSettings: View {
                     HStack {
                         Spacer()
                         Button("권한 초기화 및 목록에서 제거") {
-                            for entry in entries { model.setPolicy(.ask, for: entry, provider: destination) }
+                            for entry in entries { model.setPolicy(.ask, for: entry, provider: provider(for: entry)) }
                             model.managedApps.removeAll { $0 == bundle }
                             expanded.remove(id)
                         }
@@ -148,26 +164,21 @@ struct PermissionSettings: View {
     }
 
     /**
-     * Adds an installed app by bundle identifier without opening or authorizing it.
+     * Expands the selected app and dismisses the catalog after a valid drop.
      *
-     * Duplicate selections expand the existing card and retain its decisions.
-     *
-     * @returns {Void} Cancelling leaves the saved list intact.
+     * @param {URL[]} urls - Items from the app grid, Finder or the file panel.
+     * @returns {Bool} Whether at least one app was recognized.
      * @example
-     * chooseApp()
+     * let accepted = addApps([url])
      */
-    private func chooseApp() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "추가"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let bundle = Bundle(url: url)?.bundleIdentifier, bundle != Bundle.main.bundleIdentifier else {
+    private func addApps(_ urls: [URL]) -> Bool {
+        guard let bundle = model.registerApps(urls) else {
             pickerError = "다른 Mac 앱을 선택해 주세요."
-            return
+            return false
         }
         pickerError = nil
-        if !model.managedApps.contains(bundle) { model.managedApps.append(bundle) }
+        showingApps = false
         expanded.insert("mac." + bundle)
+        return true
     }
 }

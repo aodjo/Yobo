@@ -39,7 +39,7 @@ final class CalendarChangeTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
         defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
-        model.calendarGrants = [CalendarGrant(provider: "Codex", operation: .delete)]
+        model.setPolicy(.allow, for: .calendar(.delete), provider: "Codex")
         do {
             _ = try await deletion.run(provider: "Codex", model: model, session: CalendarSession())
             XCTFail("An unknown event handle was accepted")

@@ -18,6 +18,7 @@ final class ComputerTool {
     private var elements: [Int: (AXUIElement, String)] = [:]
     private var inspectedPID: pid_t?
     private var denied = false
+    var policyLookup: MacPolicyLookup?
 
     /**
      * Handles a single scoped macOS request on the transport worker.
@@ -42,9 +43,17 @@ final class ComputerTool {
             return reply("Unavailable or invalid action.")
         }
         try check()
+        let access: MacAccess = action == "open" ? .launch : action == "inspect" ? .inspect : .control
+        let decision = { [weak self] in
+            DispatchQueue.main.sync { self?.policyLookup?(bundle, access) ?? .ask }
+        }
+        guard decision() != .deny else {
+            denied = true
+            return reply("Blocked by Yobo app permissions. Stop.")
+        }
         if action == "open" {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return reply("App not installed.") }
-            guard try approve("앱 열기", detail: url.path, check: check) else { return reply("Declined. Stop.") }
+            guard try approve("앱 열기", detail: url.path, policy: decision, check: check) else { return reply("Declined. Stop.") }
             if !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty {
                 return reply("Already running.", success: true)
             }
@@ -88,7 +97,7 @@ final class ComputerTool {
             }
             let output = lines.joined(separator: "\n")
             guard !output.isEmpty else { return reply("No readable controls.") }
-            guard try approve("\(name) · 창 내용을 Codex에 보낼까요?", detail: output, check: check) else { return reply("Declined. Stop.") }
+            guard try approve("\(name) · 창 내용을 Codex에 보낼까요?", detail: output, policy: decision, check: check) else { return reply("Declined. Stop.") }
             inspectedPID = app.processIdentifier
             return reply(output, success: true)
         }
@@ -102,7 +111,7 @@ final class ComputerTool {
             return reply("Cannot safely preview a full replacement of this long field.")
         }
         let detail = pressing ? label : label + "\n\n새 내용\n" + text
-        guard try approve(name + (pressing ? " · 누르기" : " · 내용 전체 교체"), detail: detail, check: check) else { return reply("Declined. Stop.") }
+        guard try approve(name + (pressing ? " · 누르기" : " · 내용 전체 교체"), detail: detail, policy: decision, check: check) else { return reply("Declined. Stop.") }
         inspectedPID = nil
         guard !app.isTerminated, describe(item) == label else { return reply("Control changed. Inspect again.") }
         try check()
@@ -158,14 +167,20 @@ final class ComputerTool {
      *
      * @param {String} title - App identity and operation.
      * @param {String} detail - The content to review before approval.
+     * @param {Function} policy - Reads the current app and operation preference.
      * @param {Function} check - Validates that the request is still active.
-     * @returns {Bool} True only for explicit one-time approval.
+     * @returns {Bool} True for saved or one-time approval.
      * @throws {Error} The request expired before confirmation.
      * @example
-     * let accepted = try approve(title, detail: preview, check: check)
+     * let accepted = try approve(title, detail: preview, policy: decision, check: check)
      */
-    private func approve(_ title: String, detail: String, check: @escaping () throws -> Void) throws -> Bool {
+    private func approve(_ title: String, detail: String, policy: () -> PermissionPolicy, check: @escaping () throws -> Void) throws -> Bool {
         try check()
+        switch policy() {
+        case .allow: return true
+        case .deny: denied = true; return false
+        case .ask: break
+        }
         let request = ComputerApproval.Request(title: title, detail: detail)
         DispatchQueue.main.sync {
             let approval = ComputerApproval.shared
@@ -179,7 +194,7 @@ final class ComputerTool {
         }
         while request.completed.wait(timeout: .now() + 0.2) == .timedOut { try check() }
         try check()
-        let allowed = DispatchQueue.main.sync { request.allowed }
+        let allowed = DispatchQueue.main.sync { request.allowed } && policy() != .deny
         denied = !allowed
         return allowed
     }
@@ -216,7 +231,7 @@ final class ComputerApproval: ObservableObject {
          *
          * @param {String} title - The app and requested action.
          * @param {String} detail - Exact information to review.
-         * @param {Bool} [allowsPersistence=false] - Enables the calendar-only persistent choice.
+         * @param {Bool} [allowsPersistence=false] - Enables a persistent utility decision.
          * @example
          * let request = Request(title: "Finder", detail: "Open")
          */

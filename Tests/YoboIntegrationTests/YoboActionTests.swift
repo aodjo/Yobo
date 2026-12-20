@@ -133,7 +133,7 @@ final class YoboActionTests: XCTestCase {
             do { _ = try await task.value; XCTFail("Unapproved operation") }
             catch { XCTAssertTrue(create ? error is AgentError : error is CancellationError) }
             XCTAssertNil(approval.pending)
-            XCTAssertTrue(model.calendarGrants.isEmpty)
+            XCTAssertTrue(model.permissions.isEmpty)
         }
     }
 
@@ -156,7 +156,7 @@ final class YoboActionTests: XCTestCase {
         defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
         model.agent = .api
         model.apiConfiguration.address = "https://example.org/v1"
-        let provider = model.calendarProvider
+        let provider = model.permissionProvider
         let args: [String: Any] = ["action": "list", "title": "", "start": "2026-12-22T17:00",
                                    "end": "2026-12-22T18:00", "allDay": false]
         let read = try XCTUnwrap(CalendarRequest(arguments: args))
@@ -170,18 +170,18 @@ final class YoboActionTests: XCTestCase {
             XCTAssertTrue(preview.allowsPersistence)
             approval.resolve(preview, allow: true, remember: remember)
             try await task.value
-            XCTAssertEqual(model.calendarGrants.count, remember ? 1 : 0)
+            XCTAssertEqual(model.permissions.count, remember ? 1 : 0)
         }
         let restored = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
         defer { restored.shutdown() }
-        XCTAssertEqual(restored.calendarGrants, model.calendarGrants)
+        XCTAssertEqual(restored.permissions, model.permissions)
         let saved = Task { try await read.authorize(provider: provider, model: restored) }
         try await Task.sleep(for: .milliseconds(30))
         if let unexpected = approval.pending { approval.resolve(unexpected, allow: false) }
         try await saved.value
         restored.apiConfiguration.address = "https://another.example.org/v1"
-        for (request, recipient) in [(create, provider), (read, restored.calendarProvider), (read, "Codex"), (read, provider)] {
-            if request.title == nil && recipient == provider { restored.calendarGrants.removeAll() }
+        for (request, recipient) in [(create, provider), (read, restored.permissionProvider), (read, "Codex"), (read, provider)] {
+            if request.title == nil && recipient == provider { restored.permissions.removeAll() }
             let task = Task { try await request.authorize(provider: recipient, model: restored) }
             defer { task.cancel() }
             for _ in 0..<100 where approval.pending == nil { try await Task.sleep(for: .milliseconds(5)) }
@@ -189,7 +189,7 @@ final class YoboActionTests: XCTestCase {
             approval.resolve(preview, allow: true)
             try await task.value
         }
-        XCTAssertTrue(restored.calendarGrants.isEmpty)
+        XCTAssertTrue(restored.permissions.isEmpty)
         let mac = ComputerApproval.Request(title: "Finder", detail: "Open")
         approval.pending = mac
         approval.resolve(mac, allow: true, remember: true)

@@ -17,6 +17,7 @@ final class CLIStreamInvocation: @unchecked Sendable {
      * credentials. Stdout is drained continuously; stderr and temporary logs are
      * removed on every exit path. Only completed assistant text enters history.
      *
+     * @param {MacPolicyLookup?} [macPolicy=nil] - Checks permissions for this agent and app.
      * @param {YoboHandler?} [yoboHandler=nil] - A live utility controller for this request.
      * @param {LocalCLI} cli - The protocol to use.
      * @param {URL} executable - The installed launcher.
@@ -28,7 +29,7 @@ final class CLIStreamInvocation: @unchecked Sendable {
      * @example
      * let reply = try invocation.run(cli: .codex, executable: url, conversation: messages, onUpdate: { print($0) })
      */
-    func run(cli: LocalCLI, yoboHandler: YoboHandler? = nil, executable: URL, conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void,
+    func run(cli: LocalCLI, macPolicy: MacPolicyLookup? = nil, yoboHandler: YoboHandler? = nil, executable: URL, conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void,
                 onActivity: @escaping @Sendable (String) -> Void = { _ in }) throws -> String {
         let manager = FileManager.default
         let directory = manager.temporaryDirectory.appendingPathComponent("Yobo-AI-\(UUID().uuidString)", isDirectory: true)
@@ -89,6 +90,7 @@ final class CLIStreamInvocation: @unchecked Sendable {
         }
         try send(["id": 0, "method": "initialize", "params": ["capabilities": ["experimentalApi": true], "clientInfo": ["name": "yobo", "title": "Yobo", "version": "0.1.0"]]], to: input.fileHandleForWriting)
         let computer = ComputerTool()
+        computer.policyLookup = macPolicy
         var buffer = Data()
         var utilityChanged = false
         var threadID: String?

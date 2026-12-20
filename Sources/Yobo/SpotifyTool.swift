@@ -4,6 +4,18 @@ import WebKit
 struct SpotifyRequest: Sendable {
     enum Action: String, CaseIterable, Sendable {
         case play, another, pause, resume, next, previous, status
+
+        var label: String {
+            switch self {
+            case .play: return "곡 재생"
+            case .another: return "현재 가수의 다른 곡 재생"
+            case .pause: return "일시 정지"
+            case .resume: return "재생"
+            case .next: return "다음 곡"
+            case .previous: return "이전 곡"
+            case .status: return "현재 곡과 재생 상태 확인"
+            }
+        }
     }
 
     let action: Action

@@ -92,11 +92,11 @@ final class CodexStreamTests: XCTestCase {
         let directory = try makeFixture()
         defer { try? FileManager.default.removeItem(at: directory) }
         let actions = LockedAIUpdates()
-        let client = LocalAgentClient(executableURL: directory.appendingPathComponent("codex")) { action in
+        let client = LocalAgentClient(executableURL: directory.appendingPathComponent("codex"), yoboHandler: { action in
             guard case let .timer(command, seconds) = action else { return nil }
             actions.append("\(command.rawValue) \(seconds)")
             return "ok"
-        }
+        })
         let reply = try await client.answer(to: [AIMessage(role: "user", content: "timer-test")])
         XCTAssertEqual(reply, "안녕하세요.")
         XCTAssertEqual(actions.values, ["start 120", "status 0"])

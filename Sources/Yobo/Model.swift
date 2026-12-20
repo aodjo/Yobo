@@ -176,13 +176,17 @@ final class YoboModel: ObservableObject {
     var onOpenSettings: (() -> Void)?
     var onSuspendCollapse: ((Bool) -> Void)?
     private let defaults: UserDefaults
-    @Published var calendarGrants: [CalendarGrant] {
-        didSet { defaults.set(try? JSONEncoder().encode(calendarGrants), forKey: "calendarGrants") }
+    @Published var permissions: PermissionTable {
+        didSet { defaults.set(try? JSONEncoder().encode(permissions), forKey: "agentPermissions") }
     }
-    var calendarProvider: String {
-        guard agent == .api, let endpoint = try? apiConfiguration.endpoint() else { return agent.rawValue }
+    @Published var managedApps: [String] {
+        didSet { defaults.set(managedApps, forKey: "managedApps") }
+    }
+    var apiProvider: String {
+        guard let endpoint = try? apiConfiguration.endpoint() else { return AgentProvider.api.rawValue }
         return "API · " + endpoint.absoluteString
     }
+    var permissionProvider: String { agent == .api ? apiProvider : agent.rawValue }
     @Published var agent: AgentProvider {
         didSet { defaults.set(agent.rawValue, forKey: "agentProvider") }
     }
@@ -202,7 +206,7 @@ final class YoboModel: ObservableObject {
      */
     private func aiClient(for requestID: UUID) -> any AIResponding {
         if let injectedClient { return injectedClient }
-        let provider = calendarProvider
+        let provider = permissionProvider
         let calendarSession = CalendarSession()
         let handle: YoboHandler = { [weak self] action in
             guard let self, self.aiRequestID == requestID, self.isAskingAI, !Task.isCancelled,
@@ -216,7 +220,14 @@ final class YoboModel: ObservableObject {
             return result
         }
         switch agent {
-        case .codex: return LocalAgentClient(yoboHandler: handle)
+        case .codex:
+            return LocalAgentClient(macPolicy: { [weak self] bundle, access in
+                guard let self, self.aiRequestID == requestID, self.isAskingAI else { return .deny }
+                if !self.managedApps.contains(bundle), NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil {
+                    self.managedApps.append(bundle)
+                }
+                return self.policy(.mac(bundle, access), for: provider)
+            }, yoboHandler: handle)
         case .claude: return YoboToolClient(provider: LocalAgentClient(cli: .claude), handle: handle)
         case .api: return YoboToolClient(provider: ChatAPIClient(configuration: apiConfiguration), handle: handle)
         }
@@ -306,9 +317,8 @@ final class YoboModel: ObservableObject {
         self.music = musicStore ?? MusicStore()
         self.defaults = defaults
         injectedClient = aiClient
-        calendarGrants = defaults.data(forKey: "calendarGrants").flatMap {
-            try? JSONDecoder().decode([CalendarGrant].self, from: $0)
-        } ?? []
+        permissions = Self.loadPermissions(from: defaults)
+        managedApps = defaults.stringArray(forKey: "managedApps") ?? []
         agent = AgentProvider(rawValue: defaults.string(forKey: "agentProvider") ?? "") ?? .codex
         apiConfiguration = defaults.data(forKey: "agentAPI").flatMap { try? JSONDecoder().decode(APIConfiguration.self, from: $0) } ?? APIConfiguration()
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home

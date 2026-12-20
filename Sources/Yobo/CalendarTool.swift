@@ -1,7 +1,7 @@
 import EventKit
 import Foundation
 
-enum CalendarOperation: String, Codable, Sendable {
+enum CalendarOperation: String, Codable, CaseIterable, Sendable {
     case list, create, update, delete
 
     var label: String {
@@ -64,18 +64,7 @@ struct CalendarGrant: Codable, Hashable {
      * try await grant.authorize(detail: preview, model: model)
      */
     @MainActor func authorize(detail: String, model: YoboModel) async throws {
-        try Task.checkCancellation()
-        guard !model.calendarGrants.contains(self) else { return }
-        let approval = ComputerApproval.shared
-        guard approval.pending == nil else { throw AgentError("다른 작업의 승인을 기다리고 있어요.") }
-        let preview = ComputerApproval.Request(title: "Apple 캘린더 · \(operation.label) · \(provider)",
-                                               detail: detail, allowsPersistence: true)
-        approval.pending = preview
-        defer { if approval.pending === preview { approval.resolve(preview, allow: false) } }
-        while approval.pending === preview { try await Task.sleep(for: .milliseconds(80)) }
-        try Task.checkCancellation()
-        guard preview.allowed else { throw AgentError("캘린더 요청을 취소했어요.") }
-        if preview.remembered { model.calendarGrants.append(self) }
+        try await AgentPermission.calendar(operation).authorize(provider: provider, detail: detail, model: model)
     }
 }
 

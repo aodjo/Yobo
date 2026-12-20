@@ -4,6 +4,16 @@ import YoboCore
 enum FocusCommand: String, CaseIterable, Sendable {
     case start, pause, resume, reset, status
 
+    var label: String {
+        switch self {
+        case .start: return "시작"
+        case .pause: return "일시 정지"
+        case .resume: return "재개"
+        case .reset: return "초기화"
+        case .status: return "남은 시간 확인"
+        }
+    }
+
     static let definition: [String: Any] = [
         "type": "function", "name": "yobo_timer",
         "description": "Control Yobo's own Focus countdown when the user intends to focus or time something. Use status to read remaining time. start with 1–86400 seconds replaces the timer. Use 0 seconds for all other actions or to start the current session. Pause preserves remaining time, reset stops and restores the full duration.",
@@ -136,6 +146,9 @@ extension YoboModel {
     func performLocal(_ action: YoboAction, provider: String, calendarSession: CalendarSession = CalendarSession()) async throws -> String? {
         switch action {
         case .spotify(let request):
+            let permission: AgentPermission = request.action == .status ? .spotifyStatus : .spotifyPlayback
+            let query = [request.artist, request.title].filter { !$0.isEmpty }.joined(separator: " · ")
+            try await permission.authorize(provider: provider, detail: query.isEmpty ? request.action.label : query, model: self)
             let result = try await request.run()
             if !action.isReadOnly {
                 music.selectPlayer(.spotify)
@@ -144,16 +157,22 @@ extension YoboModel {
             return result
         case .calendar(let request): return try await request.run(provider: provider, model: self, session: calendarSession)
         case .calendarChange(let change): return try await change.run(provider: provider, model: self, session: calendarSession)
-        case let .timer(command, seconds): return controlFocus(command, seconds: seconds)
+        case let .timer(command, seconds):
+            let detail = seconds > 0 ? "\(seconds / 60)분 \(seconds % 60)초 시작" : command.label
+            try await AgentPermission.timer.authorize(provider: provider, detail: detail, model: self)
+            return controlFocus(command, seconds: seconds)
         case .settings:
+            try await AgentPermission.panels.authorize(provider: provider, detail: "설정", model: self)
             guard let onOpenSettings else { return nil }
             onOpenSettings()
             return "설정을 열었어요."
         case .open(let utility):
+            try await AgentPermission.panels.authorize(provider: provider, detail: utility.title, model: self)
             endComposing()
             select(utility)
             return "\(utility.title) 화면을 열었어요."
         case .append(let text):
+            try await AgentPermission.note.authorize(provider: provider, detail: text, model: self)
             return appendQuickNote(text) ? "Quick Note에 저장했어요." : nil
         }
     }

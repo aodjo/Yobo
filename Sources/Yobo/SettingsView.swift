@@ -2,12 +2,13 @@ import AppKit
 import SwiftUI
 
 enum SettingsCategory: String, CaseIterable {
-    case general, agent, motion, dropfile, focus
+    case general, agent, permissions, motion, dropfile, focus
 
     var title: String {
         switch self {
         case .general: return "일반"
         case .agent: return "Agent"
+        case .permissions: return "권한"
         case .motion: return "움직임"
         case .dropfile: return "Dropfile"
         case .focus: return "Focus"
@@ -18,6 +19,7 @@ enum SettingsCategory: String, CaseIterable {
         switch self {
         case .general: return "gearshape.fill"
         case .agent: return "bubble.left.and.bubble.right.fill"
+        case .permissions: return "hand.raised.fill"
         case .motion: return "sparkles"
         case .dropfile: return "tray.and.arrow.down.fill"
         case .focus: return "timer"
@@ -28,6 +30,7 @@ enum SettingsCategory: String, CaseIterable {
         switch self {
         case .general: return .gray
         case .agent: return .indigo
+        case .permissions: return .blue
         case .motion: return Color(red: 0.47, green: 0.38, blue: 0.88)
         case .dropfile: return Color(red: 0.90, green: 0.61, blue: 0.19)
         case .focus: return Color(red: 0.25, green: 0.64, blue: 0.47)
@@ -70,6 +73,7 @@ struct SettingsView: View {
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+            .id(category)
             .background(Color(red: 0.105, green: 0.105, blue: 0.115))
         }
         .frame(minWidth: 760, minHeight: 500)
@@ -129,6 +133,7 @@ struct SettingsView: View {
         switch category {
         case .general: generalSettings
         case .agent: agentSettings
+        case .permissions: PermissionSettings(model: model)
         case .motion: motionSettings
         case .dropfile: dropfileSettings
         case .focus: focusSettings
@@ -160,23 +165,6 @@ struct SettingsView: View {
             case .api:
                 sectionTitle("OpenAI 호환 API · Chat Completions")
                 settingsGroup { APISettings(model: model).padding(16) }
-            }
-            if !model.calendarGrants.isEmpty {
-                sectionTitle("Apple 캘린더 · 계속 허용")
-                settingsGroup {
-                    ForEach(model.calendarGrants, id: \.self) { grant in
-                        HStack(spacing: 12) {
-                            Text(grant.operation.label)
-                            Text(grant.provider)
-                                .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                                .help(grant.provider)
-                            Spacer()
-                            Button("허용 해제") { model.calendarGrants.removeAll { $0 == grant } }
-                                .controlSize(.small)
-                        }
-                        .padding(16)
-                    }
-                }
             }
         }
     }
@@ -224,27 +212,6 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden().fixedSize()
-                    }
-                    .padding(16)
-                }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                sectionTitle("권한")
-                settingsGroup {
-                    HStack(spacing: 14) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("손쉬운 사용")
-                            Text("다른 앱에서도 Command 두 번으로 호출")
-                                .font(.system(size: 11)).foregroundStyle(Palette.secondary)
-                        }
-                        Spacer(minLength: 0)
-                        if model.trusted {
-                            Label("허용됨", systemImage: "checkmark.circle.fill")
-                                .font(.system(size: 12)).foregroundStyle(Palette.accent)
-                        } else {
-                            Button("권한 설정") { model.requestKeyboardPermission() }
-                                .controlSize(.small)
-                        }
                     }
                     .padding(16)
                 }

@@ -120,6 +120,34 @@ struct APIConfiguration: Codable, Equatable, Sendable {
 
 struct ChatAPIClient: AIResponding {
     let configuration: APIConfiguration
+    var enableSearch = false
+
+    /**
+     * Builds the streaming payload without attaching any credential.
+     *
+     * Only an authorized OpenRouter request may register its server-side search
+     * tool. The legacy online suffix must not bypass an approval or a denial.
+     *
+     * @param {AIMessage[]} messages - System prompt and conversation for this call.
+     * @returns {Data} The encoded Chat Completions body.
+     * @throws {Error} Search was requested through an unauthorized model suffix or encoding failed.
+     * @example
+     * let body = try client.payload(messages)
+     */
+    func payload(_ messages: [AIMessage]) throws -> Data {
+        var body: [String: Any] = [
+            "model": configuration.model, "stream": true,
+            "messages": messages.map { ["role": $0.role, "content": $0.content] }
+        ]
+        if configuration.provider == .openRouter {
+            if enableSearch {
+                body["tools"] = [["type": "openrouter:web_search"]]
+            } else if configuration.model.lowercased().split(separator: ":").dropFirst().contains("online") {
+                throw AgentError("웹 검색 권한을 적용하려면 모델 ID에서 :online을 제거해 주세요.")
+            }
+        }
+        return try JSONSerialization.data(withJSONObject: body)
+    }
 
     /**
      * Obtains a completed reply using the same transport as live conversations.
@@ -167,10 +195,7 @@ struct ChatAPIClient: AIResponding {
         }
         let extra = conversation.first?.role == "system" ? conversation[0].content : ""
         let messages = [AIMessage(role: "system", content: AgentProvider.instructions + "\n" + extra)] + conversation.dropFirst(extra.isEmpty ? 0 : 1)
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "model": configuration.model, "stream": true,
-            "messages": messages.map { ["role": $0.role, "content": $0.content] }
-        ])
+        request.httpBody = try payload(Array(messages))
         let session = URLSession(configuration: .ephemeral, delegate: DirectEndpoint(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(for: request)

@@ -216,10 +216,12 @@ final class YoboModel: ObservableObject {
         if let injectedClient { return injectedClient }
         let provider = permissionProvider
         let calendarSession = CalendarSession()
+        let webPolicy = policy(.webSearch, for: provider)
+        let router = agent == .openRouter ? openRouterConfiguration : nil
         let handle: YoboHandler = { [weak self] action in
             guard let self, self.aiRequestID == requestID, self.isAskingAI, !Task.isCancelled,
                   self.aiToolReceipt == nil || action.isReadOnly else { return nil }
-            let result = try await self.performLocal(action, provider: provider, calendarSession: calendarSession)
+            let result = try await self.performLocal(action, provider: provider, calendarSession: calendarSession, router: router)
             guard self.aiRequestID == requestID, self.isAskingAI else { throw CancellationError() }
             if !action.isReadOnly, let result {
                 self.aiToolReceipt = result
@@ -230,7 +232,7 @@ final class YoboModel: ObservableObject {
         switch agent {
         case .codex:
             let webMode: CodexWebMode
-            switch policy(.webSearch, for: provider) {
+            switch webPolicy {
             case .allow: webMode = .live
             case .ask: webMode = .ask
             case .deny: webMode = .disabled
@@ -242,9 +244,9 @@ final class YoboModel: ObservableObject {
                 }
                 return self.policy(.mac(bundle, access), for: provider)
             }, yoboHandler: handle)
-        case .claude: return YoboToolClient(provider: LocalAgentClient(cli: .claude), handle: handle)
-        case .openRouter: return YoboToolClient(provider: ChatAPIClient(configuration: openRouterConfiguration), handle: handle)
-        case .api: return YoboToolClient(provider: ChatAPIClient(configuration: apiConfiguration), handle: handle)
+        case .claude: return YoboToolClient(provider: LocalAgentClient(cli: .claude), webPolicy: webPolicy, handle: handle)
+        case .openRouter: return YoboToolClient(provider: ChatAPIClient(configuration: openRouterConfiguration), webPolicy: webPolicy, handle: handle)
+        case .api: return YoboToolClient(provider: ChatAPIClient(configuration: apiConfiguration), webPolicy: webPolicy, handle: handle)
         }
     }
     private var aiToolReceipt: String?

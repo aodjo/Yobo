@@ -12,17 +12,18 @@ struct PermissionSettings: View {
             VStack(spacing: 8) {
                 group("Apple 캘린더", id: "calendar", bundle: "com.apple.iCal", symbol: "calendar",
                       entries: CalendarOperation.allCases.map { .calendar($0) })
-                if model.agent == .codex {
-                    HStack(spacing: 10) {
-                        Image(systemName: "globe").font(.system(size: 17)).foregroundStyle(Palette.accent)
-                            .frame(width: 26, height: 26)
-                        Text(AgentPermission.webSearch.label).fontWeight(.semibold)
-                        Spacer()
-                        policyMenu(.webSearch)
+                HStack(spacing: 10) {
+                    Image(systemName: "globe").font(.system(size: 17)).foregroundStyle(Palette.accent)
+                        .frame(width: 26, height: 26)
+                    Text(AgentPermission.webSearch.label).fontWeight(.semibold)
+                    if model.agent == .claude || model.agent == .api {
+                        Text("Codex 경유").font(.caption).foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 14).frame(height: 50)
-                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+                    Spacer()
+                    policyMenu(.webSearch)
                 }
+                .padding(.horizontal, 14).frame(height: 50)
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
                 group("Spotify", id: "spotify", bundle: MusicPlayer.spotify.bundleID, symbol: "music.note",
                       entries: [.spotifyStatus, .spotifyPlayback])
                 group("Yobo", id: "yobo", bundle: Bundle.main.bundleIdentifier, symbol: "sparkles",

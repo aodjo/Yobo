@@ -24,8 +24,17 @@ enum AgentPermission: Hashable, Codable, Sendable {
     case timer, note, panels
     case mac(String, MacAccess)
 
-    var initial: PermissionPolicy {
+    /**
+     * Keeps existing Codex search behavior while requiring opt-in on new providers.
+     *
+     * @param {String} provider - Agent name or custom endpoint.
+     * @returns {PermissionPolicy} The decision when no override has been stored.
+     * @example
+     * let policy = AgentPermission.webSearch.initial(for: "OpenRouter")
+     */
+    func initial(for provider: String) -> PermissionPolicy {
         switch self {
+        case .webSearch: return provider == AgentProvider.codex.rawValue ? .allow : .ask
         case .calendar, .mac: return .ask
         default: return .allow
         }
@@ -103,7 +112,7 @@ extension YoboModel {
      * let decision = model.policy(.note, for: "Codex")
      */
     func policy(_ permission: AgentPermission, for provider: String) -> PermissionPolicy {
-        permissions[provider]?[permission] ?? permission.initial
+        permissions[provider]?[permission] ?? permission.initial(for: provider)
     }
 
     /**
@@ -118,7 +127,7 @@ extension YoboModel {
      */
     func setPolicy(_ policy: PermissionPolicy, for permission: AgentPermission, provider: String) {
         var row = permissions[provider] ?? [:]
-        row[permission] = policy == permission.initial ? nil : policy
+        row[permission] = policy == permission.initial(for: provider) ? nil : policy
         permissions[provider] = row.isEmpty ? nil : row
     }
 

@@ -156,7 +156,7 @@ struct IslandView: View {
                                  onBegin: model.beginComposing,
                                  onDismiss: {
                                      if model.aiHistoryPresented { model.aiHistoryPresented = false }
-                                     else if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.endComposing() }
+                                     else if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.dismissAI() }
                                      else { model.onToggle?() }
                                  },
                                  onSubmit: {

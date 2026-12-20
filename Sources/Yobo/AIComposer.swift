@@ -330,7 +330,7 @@ final class AIComposerTextView: NSTextView {
     /**
      * Lets the input method cancel composition before dismissing the draft UI.
      *
-     * With no marked text, Escape returns to the eyes or collapses an idle island
+     * With no marked text, Escape restores the prior utility or collapses an idle island
      * through the host callback, while preserving the locally stored draft.
      *
      * @param {Any?} sender - The responder issuing Escape or the cancel command.

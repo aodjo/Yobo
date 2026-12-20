@@ -290,7 +290,7 @@ final class AIComposerTests: XCTestCase {
     /**
      * Verifies separate draft persistence and the two-stage Escape interaction.
      *
-     * Dismissing the composer must retain its text, the note, and an active timer.
+     * Dismissing the composer must restore Focus and retain the draft, note and timer.
      * A subsequent Escape requests island collapse, and relaunch restores the draft.
      *
      * @returns {Void} No value; XCTest reports discarded drafts or unrelated data changes.
@@ -304,6 +304,7 @@ final class AIComposerTests: XCTestCase {
             let defaults = UserDefaults(suiteName: suite)!
             let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
             model.note = "별도 메모"
+            model.select(.focus)
             model.toggleFocus()
             let (window, editor) = try makeEditor(model: model)
             defer {
@@ -314,7 +315,9 @@ final class AIComposerTests: XCTestCase {
             var collapses = 0
             model.onToggle = { collapses += 1 }
             editor.insertText("AI에게 보낼 문장", replacementRange: NSRange(location: NSNotFound, length: 0))
+            XCTAssertEqual(model.selected, .home)
             editor.cancelOperation(nil)
+            XCTAssertEqual(model.selected, .focus)
             XCTAssertFalse(model.composing)
             XCTAssertEqual(model.aiDraft, "AI에게 보낼 문장")
             XCTAssertEqual(collapses, 0)

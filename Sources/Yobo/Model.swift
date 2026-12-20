@@ -467,7 +467,7 @@ final class YoboModel: ObservableObject {
     }
 
     /**
-     * Returns to the eyes-only home without discarding the AI draft.
+     * Hides the AI interface without discarding the draft or changing utilities.
      *
      * Further native typing resumes the retained draft after explicit dismissal.
      *
@@ -496,6 +496,20 @@ final class YoboModel: ObservableObject {
      */
     func finishEmptyDraft() {
         guard selected == .home, composing, !aiHistoryPresented, aiDraft.isEmpty else { return }
+        dismissAI()
+    }
+
+    /**
+     * Restores the surface that was visible before entering AI.
+     *
+     * Escape and an extra Backspace share the same return destination. A paused
+     * track remains visible, and unsent text survives dismissal with Escape.
+     *
+     * @returns {Void} No value. Pending requests continue in the background.
+     * @example
+     * model.dismissAI()
+     */
+    func dismissAI() {
         let previous = aiReturnState
         if let previous { select(previous.utility) }
         endComposing()

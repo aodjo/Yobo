@@ -18,6 +18,42 @@ protocol AIResponding: Sendable {
      * let reply = try await client.answer(to: [AIMessage(role: "user", content: "안녕")])
      */
     func answer(to conversation: [AIMessage]) async throws -> String
+
+    /**
+     * Streams answer snapshots while retaining a final success result.
+     *
+     * @async
+     * @param {AIMessage[]} conversation - The completed context and latest question.
+     * @param {Function} onUpdate - Receives growing assistant text in order.
+     * @returns {String} The final assistant reply.
+     * @throws {Error} Generation failed or was cancelled.
+     * @example
+     * let reply = try await client.answer(to: messages, onUpdate: { print($0) })
+     */
+    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void) async throws -> String
+}
+
+extension AIResponding {
+    /**
+     * Adapts a completed-answer provider to the streaming presentation contract.
+     *
+     * Providers without incremental events publish one final snapshot. Production
+     * Codex overrides this method with real deltas rather than simulated typing.
+     *
+     * @async
+     * @param {AIMessage[]} conversation - The recent conversation to answer.
+     * @param {Function} onUpdate - Receives the successful completed answer.
+     * @returns {String} The provider's completed answer.
+     * @throws {Error} The underlying provider failed or was cancelled.
+     * @example
+     * let reply = try await client.answer(to: messages, onUpdate: { print($0) })
+     */
+    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void) async throws -> String {
+        let reply = try await answer(to: conversation)
+        try Task.checkCancellation()
+        onUpdate(reply)
+        return reply
+    }
 }
 
 enum CodexClientError: LocalizedError {
@@ -64,13 +100,32 @@ struct CodexClient: AIResponding {
      * let reply = try await CodexClient().answer(to: messages)
      */
     func answer(to conversation: [AIMessage]) async throws -> String {
+        try await answer(to: conversation, onUpdate: { _ in })
+    }
+
+    /**
+     * Streams real answer snapshots through the local Codex app-server protocol.
+     *
+     * Each request uses a temporary, tool-free thread and the existing CLI login.
+     * Updates contain only assistant message text; reasoning and tool events are
+     * never exposed as answers. Cancellation terminates this request's process.
+     *
+     * @async
+     * @param {AIMessage[]} conversation - The completed context and latest question.
+     * @param {Function} onUpdate - Receives growing assistant text on the transport queue.
+     * @returns {String} The final assistant answer after a successful completed turn.
+     * @throws {Error} Launch, protocol, authentication, timeout, or cancellation failed.
+     * @example
+     * let reply = try await client.answer(to: messages, onUpdate: { print($0) })
+     */
+    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void) async throws -> String {
         let executable = try executableURL ?? Self.findExecutable()
-        let invocation = CodexInvocation()
+        let invocation = CodexStreamInvocation()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try invocation.run(executable: executable, conversation: conversation) })
+                    continuation.resume(with: Result { try invocation.run(executable: executable, conversation: conversation, onUpdate: onUpdate) })
                 }
             }
         } onCancel: {
@@ -106,113 +161,5 @@ struct CodexClient: AIResponding {
             if manager.isExecutableFile(atPath: executable.path) { return executable }
         }
         throw CodexClientError.notInstalled
-    }
-}
-
-private final class CodexInvocation: @unchecked Sendable {
-    private let lock = NSLock()
-    private var process: Process?
-    private var cancelled = false
-    private var timedOut = false
-    private var finished = false
-
-    /**
-     * Executes one CLI request inside a private temporary directory.
-     *
-     * Prompt and reply files are removed on every exit path. Standard streams use
-     * files rather than undrained pipes, preventing a large answer from deadlocking.
-     *
-     * @param {URL} executable - The local Codex launcher.
-     * @param {AIMessage[]} conversation - Recent messages, without unrelated utility data.
-     * @returns {String} The final assistant message.
-     * @throws {Error} Process launch, login, generation, timeout, or cancellation failed.
-     * @example
-     * let reply = try invocation.run(executable: executable, conversation: messages)
-     */
-    func run(executable: URL, conversation: [AIMessage]) throws -> String {
-        let manager = FileManager.default
-        let directory = manager.temporaryDirectory.appendingPathComponent("Yobo-AI-\(UUID().uuidString)", isDirectory: true)
-        try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        defer { try? manager.removeItem(at: directory) }
-        let prompt = directory.appendingPathComponent("question.json")
-        let answer = directory.appendingPathComponent("answer.txt")
-        let diagnostics = directory.appendingPathComponent("diagnostics.txt")
-        let encoded = try JSONEncoder().encode(conversation)
-        try encoded.write(to: prompt)
-        _ = manager.createFile(atPath: diagnostics.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        let input = try FileHandle(forReadingFrom: prompt)
-        let errors = try FileHandle(forWritingTo: diagnostics)
-        defer { try? input.close(); try? errors.close() }
-
-        let task = Process()
-        task.executableURL = executable
-        task.currentDirectoryURL = directory
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = executable.deletingLastPathComponent().path + ":" + (environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
-        task.environment = environment
-        task.standardInput = input
-        task.standardOutput = FileHandle.nullDevice
-        task.standardError = errors
-        task.arguments = ["--no-daemon", "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
-                          "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never",
-                          "--config", "approval_policy=\"never\"", "--config", "web_search=\"disabled\"",
-                          "--config", "project_doc_max_bytes=0", "--config",
-                          "developer_instructions=\"You are Yobo, a concise conversational assistant. The user's input is a JSON conversation with role and content fields. Answer its latest user message using the earlier messages as context. Respond in Korean unless the user asks otherwise. Do not use tools, access files, or operate the computer. Return only your answer.\""]
-        for feature in ["shell_tool", "apps", "computer_use", "browser_use", "multi_agent", "multi_agent_v2",
-                        "code_mode_host", "view_image", "skill_search", "sleep_tool"] {
-            task.arguments! += ["--disable", feature]
-        }
-        task.arguments! += ["-C", directory.path, "--output-last-message", answer.path, "-"]
-        try lock.withLock {
-            if cancelled { throw CancellationError() }
-            process = task
-            try task.run()
-        }
-        let timeout = DispatchWorkItem { [weak self] in self?.cancel(timedOut: true) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 120, execute: timeout)
-        task.waitUntilExit()
-        timeout.cancel()
-        let state = lock.withLock { () -> (Bool, Bool) in
-            finished = true
-            return (cancelled, timedOut)
-        }
-        if state.1 { throw CodexClientError.timedOut }
-        if state.0 { throw CancellationError() }
-        guard task.terminationStatus == 0 else {
-            let detail = (try? String(contentsOf: diagnostics, encoding: .utf8).lowercased()) ?? ""
-            if detail.contains("401") || detail.contains("not logged in") || detail.contains("authentication") || detail.contains("token has expired") {
-                throw CodexClientError.loginRequired
-            }
-            if detail.contains("usage limit") || detail.contains("rate limit") || detail.contains("quota") { throw CodexClientError.usageLimit }
-            throw CodexClientError.failed
-        }
-        let response = (try? String(contentsOf: answer, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)) ?? ""
-        guard !response.isEmpty else { throw CodexClientError.emptyReply }
-        return response
-    }
-
-    /**
-     * Stops an active process or prevents a cancelled request from launching.
-     *
-     * A forceful fallback stops a CLI that ignores termination. Finished requests
-     * are ignored so a late timeout cannot affect an unrelated process.
-     *
-     * @param {Bool} [timedOut=false] - Whether the request exceeded its deadline.
-     * @returns {Void} No value; the waiting worker completes with cancellation or timeout.
-     * @example
-     * invocation.cancel()
-     */
-    func cancel(timedOut: Bool = false) {
-        let task = lock.withLock { () -> Process? in
-            guard !finished, !cancelled else { return nil }
-            cancelled = true
-            self.timedOut = timedOut
-            return process
-        }
-        guard let task, task.isRunning else { return }
-        task.terminate()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-            if task.isRunning { kill(task.processIdentifier, SIGKILL) }
-        }
     }
 }

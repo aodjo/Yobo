@@ -1,0 +1,202 @@
+import Darwin
+import Foundation
+
+final class CodexStreamInvocation: @unchecked Sendable {
+    private static let maximumFrameBytes = 8_000_000 /** Rejects an unterminated protocol frame before it can exhaust presentation memory. */
+    private static let updateInterval: TimeInterval = 0.035 /** Coalesces real token bursts into roughly thirty UI updates per second. */
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+    private var timedOut = false
+    private var finished = false
+
+    /**
+     * Exchanges JSONL messages with a private local Codex app-server process.
+     *
+     * A tool-free ephemeral thread uses the existing login without reading its
+     * credentials. Stdout is drained continuously; stderr and temporary logs are
+     * removed on every exit path. Only completed assistant text enters history.
+     *
+     * @param {URL} executable - The installed Codex launcher.
+     * @param {AIMessage[]} conversation - Completed turns followed by the new question.
+     * @param {Function} onUpdate - Receives accumulated answer text during generation.
+     * @returns {String} The completed assistant answer.
+     * @throws {Error} Transport, protocol, timeout, login, or cancellation failed.
+     * @example
+     * let reply = try invocation.run(executable: cli, conversation: messages, onUpdate: { print($0) })
+     */
+    func run(executable: URL, conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void) throws -> String {
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory.appendingPathComponent("Yobo-AI-\(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: directory) }
+        let input = Pipe(), output = Pipe()
+        let task = Process()
+        task.executableURL = executable
+        task.currentDirectoryURL = directory
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = executable.deletingLastPathComponent().path + ":" + (environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
+        task.environment = environment
+        task.standardInput = input
+        task.standardOutput = output
+        task.standardError = FileHandle.nullDevice
+        task.arguments = ["--no-daemon", "-c", "mcp_servers={}", "-c", "web_search=\"disabled\"", "-c", "project_doc_max_bytes=0"]
+        for feature in ["shell_tool", "apps", "computer_use", "browser_use", "multi_agent", "multi_agent_v2",
+                        "code_mode_host", "view_image", "skill_search", "sleep_tool"] {
+            task.arguments! += ["--disable", feature]
+        }
+        task.arguments! += ["app-server", "--listen", "stdio://", "--log-dir", directory.path]
+        try lock.withLock {
+            if cancelled { throw CancellationError() }
+            process = task
+            try task.run()
+        }
+        try? input.fileHandleForReading.close()
+        try? output.fileHandleForWriting.close()
+        let timeout = DispatchWorkItem { [weak self] in self?.cancel(timedOut: true) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 120, execute: timeout)
+        defer {
+            timeout.cancel()
+            lock.withLock { finished = true }
+            try? input.fileHandleForWriting.close()
+            try? output.fileHandleForReading.close()
+            if task.isRunning { task.terminate() }
+            let cleanup = DispatchWorkItem {
+                if task.isRunning { kill(task.processIdentifier, SIGKILL) }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2, execute: cleanup)
+            task.waitUntilExit()
+            cleanup.cancel()
+        }
+        try send(["id": 0, "method": "initialize", "params": ["clientInfo": ["name": "yobo", "title": "Yobo", "version": "0.1.0"]]], to: input.fileHandleForWriting)
+        var buffer = Data()
+        var threadID: String?
+        var itemOrder: [String] = []
+        var messages: [String: String] = [:]
+        var lastUpdate = Date.distantPast
+        while true {
+            let data = output.fileHandleForReading.availableData
+            if data.isEmpty { try checkCancellation(); throw CodexClientError.failed }
+            buffer.append(data)
+            guard buffer.count < Self.maximumFrameBytes else { throw CodexClientError.failed }
+            while let newline = buffer.firstIndex(of: 10) {
+                let line = buffer.prefix(upTo: newline)
+                buffer.removeSubrange(...newline)
+                try checkCancellation()
+                guard let event = try JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+                if let error = event["error"] as? [String: Any] { throw mappedError(error) }
+                let method = event["method"] as? String
+                let params = event["params"] as? [String: Any] ?? [:]
+                let result = event["result"] as? [String: Any] ?? [:]
+                if method != nil, let identifier = event["id"] {
+                    try send(["id": identifier, "error": ["code": -32601, "message": "Yobo chat does not provide tools."]], to: input.fileHandleForWriting)
+                    continue
+                }
+                if event["id"] as? Int == 0 {
+                    try send(["method": "initialized", "params": [:]], to: input.fileHandleForWriting)
+                    let instructions = "You are Yobo, a concise conversational assistant. The user's input is a JSON conversation with role and content fields. Answer its latest user message using earlier messages as context. Respond in Korean unless asked otherwise. Do not use tools, access files, or operate the computer. Return only your answer."
+                    try send(["id": 1, "method": "thread/start", "params": ["cwd": directory.path, "approvalPolicy": "never", "sandbox": "read-only", "ephemeral": true,
+                              "baseInstructions": instructions, "developerInstructions": instructions,
+                              "config": ["mcp_servers": [:], "web_search": "disabled", "project_doc_max_bytes": 0]]], to: input.fileHandleForWriting)
+                } else if event["id"] as? Int == 1, threadID == nil {
+                    guard let thread = result["thread"] as? [String: Any], let identifier = thread["id"] as? String else { throw CodexClientError.failed }
+                    threadID = identifier
+                    let encoded = try JSONEncoder().encode(conversation)
+                    try send(["id": 2, "method": "turn/start", "params": ["threadId": identifier, "input": [["type": "text", "text": String(decoding: encoded, as: UTF8.self)]]]], to: input.fileHandleForWriting)
+                } else if params["threadId"] as? String == threadID, threadID != nil {
+                    if method == "item/agentMessage/delta", let identifier = params["itemId"] as? String, let delta = params["delta"] as? String {
+                        if messages[identifier] == nil { itemOrder.append(identifier) }
+                        messages[identifier, default: ""] += delta
+                    } else if method == "item/completed", let item = params["item"] as? [String: Any], item["type"] as? String == "agentMessage",
+                              let identifier = item["id"] as? String, let text = item["text"] as? String {
+                        if messages[identifier] == nil { itemOrder.append(identifier) }
+                        messages[identifier] = text
+                    } else if method == "turn/completed" {
+                        guard let turn = params["turn"] as? [String: Any] else { throw CodexClientError.failed }
+                        guard turn["status"] as? String == "completed" else { throw mappedError(turn["error"] as? [String: Any] ?? [:]) }
+                        let answer = itemOrder.compactMap { messages[$0] }.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !answer.isEmpty else { throw CodexClientError.emptyReply }
+                        onUpdate(answer)
+                        return answer
+                    } else if method == "error", params["willRetry"] as? Bool != true {
+                        throw mappedError(params["error"] as? [String: Any] ?? [:])
+                    }
+                    if method == "item/agentMessage/delta" || method == "item/completed", Date().timeIntervalSince(lastUpdate) >= Self.updateInterval {
+                        let answer = itemOrder.compactMap { messages[$0] }.joined(separator: "\n\n")
+                        if !answer.isEmpty { onUpdate(answer); lastUpdate = Date() }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes one JSON-RPC message without shell interpolation or prompt logging.
+     *
+     * @param {Object} message - A serializable protocol message.
+     * @param {FileHandle} handle - The request process's standard input.
+     * @returns {Void} No value; a newline terminates the protocol frame.
+     * @throws {Error} JSON encoding or transport writing failed.
+     * @example
+     * try send(message, to: input)
+     */
+    private func send(_ message: [String: Any], to handle: FileHandle) throws {
+        var data = try JSONSerialization.data(withJSONObject: message)
+        data.append(10)
+        try handle.write(contentsOf: data)
+    }
+
+    /**
+     * Converts provider failures into the existing concise user-facing errors.
+     *
+     * @param {Object} error - A protocol error without exposing raw diagnostics.
+     * @returns {CodexClientError} The closest actionable connection error.
+     * @example
+     * throw mappedError(error)
+     */
+    private func mappedError(_ error: [String: Any]) -> CodexClientError {
+        let detail = String(describing: error).lowercased()
+        if detail.contains("401") || detail.contains("auth") || detail.contains("not logged in") { return .loginRequired }
+        if detail.contains("limit") || detail.contains("quota") { return .usageLimit }
+        return .failed
+    }
+
+    /**
+     * Checks cancellation after each read and before publishing a protocol frame.
+     *
+     * @returns {Void} No value while the invocation remains active.
+     * @throws {Error} The request was cancelled or its deadline elapsed.
+     * @example
+     * try checkCancellation()
+     */
+    private func checkCancellation() throws {
+        let state = lock.withLock { (cancelled, timedOut) }
+        if state.1 { throw CodexClientError.timedOut }
+        if state.0 { throw CancellationError() }
+    }
+
+    /**
+     * Terminates only this invocation and unblocks an outstanding stream read.
+     *
+     * Finished requests ignore late timeouts. A forceful fallback handles a CLI
+     * that does not respond to graceful termination.
+     *
+     * @param {Bool} [timedOut=false] - Whether the deadline triggered cancellation.
+     * @returns {Void} No value; the worker reports cancellation asynchronously.
+     * @example
+     * invocation.cancel()
+     */
+    func cancel(timedOut: Bool = false) {
+        let task = lock.withLock { () -> Process? in
+            guard !finished, !cancelled else { return nil }
+            cancelled = true
+            self.timedOut = timedOut
+            return process
+        }
+        guard let task, task.isRunning else { return }
+        task.terminate()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+            if task.isRunning { kill(task.processIdentifier, SIGKILL) }
+        }
+    }
+}

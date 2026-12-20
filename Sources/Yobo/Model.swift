@@ -83,6 +83,7 @@ final class YoboModel: ObservableObject {
     static let navigationRevealHeight: CGFloat = 32 /** Additional bottom space revealed for the horizontal utility icons. */
     static let minimalCompactSize = CGSize(width: 48, height: 10) /** A small top-edge click target for displays without a physical notch. */
     static let compactFocusWingWidth: CGFloat = 40 /** Space beside the physical notch used only by an active focus readout. */
+    static let aiConversationHeight: CGFloat = 264 /** Extra space used only by an open transcript or conversation history. */
     @Published var expanded = false {
         didSet {
             acknowledgeVisibleAIAnswer()
@@ -121,6 +122,11 @@ final class YoboModel: ObservableObject {
         }
     }
     @Published var hasUnreadAIAnswer = false
+    @Published private(set) var aiConversations: [AIConversation] = []
+    @Published private(set) var activeAIConversationID: UUID?
+    @Published var aiHistoryPresented = false {
+        didSet { synchronizeMusicObservation(); onResize?() }
+    }
     @Published var focus: FocusClock {
         didSet {
             if oldValue.running != focus.running || oldValue.completed != focus.completed { onResize?() }
@@ -150,15 +156,19 @@ final class YoboModel: ObservableObject {
     private let aiClient: any AIResponding
     private var aiTask: Task<Void, Never>?
     private var aiRequestID: UUID?
-    private var aiConversation: [AIMessage] = []
     private var timer: Timer?
     private var toastTask: Task<Void, Never>?
     private var accessedURLs: [URL] = []
     private var fileDragReturnState: (utility: Utility, expanded: Bool, homeMusic: Bool)?
 
     var expandedSize: CGSize {
-        CGSize(width: 600, height: (selected == .home && homeShowsMusic ? Utility.music.height : selected.height) + (navigationRevealed ? Self.navigationRevealHeight : 0))
+        let homeHeight = aiHistoryPresented || aiThreadVisible ? Self.aiConversationHeight : homeShowsMusic ? Utility.music.height : Utility.home.height
+        return CGSize(width: 600, height: (selected == .home ? homeHeight : selected.height) + (navigationRevealed ? Self.navigationRevealHeight : 0))
     }
+    var aiMessages: [AIMessage] { aiConversations.first(where: { $0.id == activeAIConversationID })?.messages ?? [] }
+    var aiThreadVisible: Bool { !aiHistoryPresented && (composing || aiAnswerPresented) && (!aiMessages.isEmpty || isAskingAI || aiError != nil) }
+    var aiEditorTop: CGFloat { selected == .home && aiThreadVisible ? 192 : 50 }
+    var aiEditorHeight: CGFloat { selected == .home && aiThreadVisible ? 40 : 78 }
     /**
      * Keeps the idle surface at the physical notch size without decorative wings.
      *
@@ -181,7 +191,7 @@ final class YoboModel: ObservableObject {
     /**
      * Loads the user's utilities and starts a wall-clock-driven timer.
      *
-     * Only local preferences and file bookmarks are stored. Timer deadlines remain
+     * Preferences, completed AI conversations, and file bookmarks stay local. Timer deadlines remain
      * accurate after display sleep or an application restart.
      * Legacy folder and file collections are merged once, preserving bookmark
      * identities and removing duplicate locations without modifying originals.
@@ -199,10 +209,16 @@ final class YoboModel: ObservableObject {
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home
         note = defaults.string(forKey: "quickNote") ?? ""
         aiDraft = defaults.string(forKey: "aiDraft") ?? ""
+        aiConversations = defaults.data(forKey: "aiConversations").flatMap { try? JSONDecoder().decode([AIConversation].self, from: $0) } ?? []
+        activeAIConversationID = defaults.string(forKey: "activeAIConversation").flatMap(UUID.init(uuidString:))
         speed = defaults.object(forKey: "motionSpeed") as? Double ?? 1
         doubleTapInterval = defaults.object(forKey: "doubleTapInterval") as? Double ?? 0.32
         reduceMotion = defaults.bool(forKey: "reduceMotion")
         focus = defaults.data(forKey: "focusClock").flatMap { try? JSONDecoder().decode(FocusClock.self, from: $0) } ?? FocusClock()
+        if let active = aiConversations.first(where: { $0.id == activeAIConversationID }) {
+            aiQuestion = active.messages.last(where: { $0.role == "user" })?.content ?? ""
+            aiAnswer = active.messages.last(where: { $0.role == "assistant" })?.content ?? ""
+        } else { activeAIConversationID = nil }
         composing = !aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let saved = defaults.data(forKey: "dropfileItems").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) }
         let oldFolders = defaults.data(forKey: "pinnedFolders").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []
@@ -232,6 +248,7 @@ final class YoboModel: ObservableObject {
      */
     func shutdown() {
         music.stop()
+        if isAskingAI && aiDraft.isEmpty { aiDraft = aiQuestion }
         aiRequestID = nil
         aiTask?.cancel()
         aiTask = nil
@@ -268,7 +285,7 @@ final class YoboModel: ObservableObject {
      */
     private func synchronizeMusicObservation() {
         reconcileMusicHome()
-        let idleHome = selected == .home && !composing && !aiAnswerPresented && !fileDragActive
+        let idleHome = selected == .home && !composing && !aiAnswerPresented && !aiHistoryPresented && !fileDragActive
         if expanded && (selected == .music || idleHome) { music.start() }
         else { music.stop() }
     }
@@ -285,7 +302,7 @@ final class YoboModel: ObservableObject {
      */
     private func reconcileMusicHome() {
         let available = music.current?.track != nil && (music.current?.playing == true || homeShowsMusic)
-        let show = selected == .home && !composing && !aiAnswerPresented && !fileDragActive && available
+        let show = selected == .home && !composing && !aiAnswerPresented && !aiHistoryPresented && !fileDragActive && available
         guard homeShowsMusic != show else { return }
         withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.2)) { homeShowsMusic = show }
         onResize?()
@@ -347,10 +364,12 @@ final class YoboModel: ObservableObject {
      */
     func beginComposing() {
         select(.home)
+        aiHistoryPresented = false
         withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) {
             if aiAnswerPresented { aiAnswerPresented = false }
             if !composing { composing = true }
         }
+        onResize?()
     }
 
     /**
@@ -368,6 +387,7 @@ final class YoboModel: ObservableObject {
             composing = false
             aiAnswerPresented = false
         }
+        onResize?()
     }
 
     /**
@@ -401,7 +421,10 @@ final class YoboModel: ObservableObject {
         let question = aiDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isAskingAI else { return }
         let requestID = UUID()
-        let messages = aiConversation + [AIMessage(role: "user", content: question)]
+        let conversationID = activeAIConversationID ?? UUID()
+        activeAIConversationID = conversationID
+        let priorMessages = aiMessages
+        let messages = Array(priorMessages.suffix(40)) + [AIMessage(role: "user", content: question)]
         let client = aiClient
         aiRequestID = requestID
         aiQuestion = question
@@ -412,13 +435,24 @@ final class YoboModel: ObservableObject {
         aiDraft = ""
         composing = false
         aiAnswerPresented = true
+        onResize?()
         aiTask = Task { [weak self] in
             do {
-                let reply = try await client.answer(to: messages)
+                let reply = try await client.answer(to: messages, onUpdate: { [weak self] partial in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.aiRequestID == requestID, self.isAskingAI,
+                              partial.count >= self.aiAnswer.count else { return }
+                        self.aiAnswer = partial
+                    }
+                })
                 guard let self, self.aiRequestID == requestID, !Task.isCancelled else { return }
                 self.aiAnswer = reply
                 self.hasUnreadAIAnswer = !(self.expanded && self.selected == .home && self.aiAnswerPresented && !self.composing)
-                self.aiConversation = Array((messages + [AIMessage(role: "assistant", content: reply)]).suffix(20))
+                self.aiConversations.removeAll(where: { $0.id == conversationID })
+                self.aiConversations.insert(AIConversation(id: conversationID, updatedAt: Date(),
+                    messages: Array((priorMessages + [AIMessage(role: "user", content: question), AIMessage(role: "assistant", content: reply)]).suffix(100))), at: 0)
+                self.aiConversations = Array(self.aiConversations.prefix(50))
+                self.saveAIConversations()
                 self.isAskingAI = false
                 self.aiRequestID = nil
                 self.aiTask = nil
@@ -431,6 +465,103 @@ final class YoboModel: ObservableObject {
                 if self.aiDraft.isEmpty { self.aiDraft = question }
             }
         }
+    }
+
+    /**
+     * Opens local conversation history without discarding the current draft.
+     *
+     * Active generation keeps its cancellation control available and cannot be
+     * switched to a different conversation until it finishes or is cancelled.
+     *
+     * @returns {Void} No value; completed history stays local to this Mac.
+     * @example
+     * model.toggleAIHistory()
+     */
+    func toggleAIHistory() {
+        guard !isAskingAI else { return }
+        select(.home)
+        aiHistoryPresented.toggle()
+    }
+
+    /**
+     * Begins an independent conversation while retaining all completed history.
+     *
+     * In-flight requests cannot be replaced. The explicit new-conversation action
+     * resets its draft and context; it never alters notes or original files.
+     *
+     * @returns {Void} No value; the next completed turn creates a history entry.
+     * @example
+     * model.startNewAIConversation()
+     */
+    func startNewAIConversation() {
+        guard !isAskingAI else { return }
+        activeAIConversationID = nil
+        aiDraft = ""
+        aiQuestion = ""
+        aiAnswer = ""
+        aiError = nil
+        hasUnreadAIAnswer = false
+        saveAIConversations()
+        beginComposing()
+    }
+
+    /**
+     * Restores a stored transcript as the context for the next question.
+     *
+     * Selecting history keeps an unfinished draft intact. Late responses cannot
+     * cross conversations because switching is disabled during generation.
+     *
+     * @param {UUID} identifier - The local conversation to reopen.
+     * @returns {Void} No value; missing or deleted entries leave the current task intact.
+     * @example
+     * model.openAIConversation(conversation.id)
+     */
+    func openAIConversation(_ identifier: UUID) {
+        guard !isAskingAI, let conversation = aiConversations.first(where: { $0.id == identifier }) else { return }
+        activeAIConversationID = identifier
+        aiQuestion = conversation.messages.last(where: { $0.role == "user" })?.content ?? ""
+        aiAnswer = conversation.messages.last(where: { $0.role == "assistant" })?.content ?? ""
+        aiError = nil
+        aiHistoryPresented = false
+        select(.home)
+        composing = false
+        aiAnswerPresented = true
+        hasUnreadAIAnswer = false
+        saveAIConversations()
+        onResize?()
+    }
+
+    /**
+     * Removes a user-selected local conversation from history.
+     *
+     * Removing the active conversation starts a fresh draft. In-flight requests
+     * cannot be deleted while they still own response state.
+     *
+     * @param {UUID} identifier - The history entry explicitly selected for deletion.
+     * @returns {Void} No value; other conversations and utility data remain untouched.
+     * @example
+     * model.deleteAIConversation(conversation.id)
+     */
+    func deleteAIConversation(_ identifier: UUID) {
+        guard !isAskingAI else { return }
+        aiConversations.removeAll(where: { $0.id == identifier })
+        if activeAIConversationID == identifier { startNewAIConversation() }
+        saveAIConversations()
+    }
+
+    /**
+     * Persists completed conversation pairs and the active local context.
+     *
+     * Partial, cancelled, and failed answers never become future model context.
+     * History retains up to fifty conversations and one hundred messages each.
+     *
+     * @returns {Void} No value; corrupt prior storage is replaced only by valid completed history.
+     * @example
+     * saveAIConversations()
+     */
+    private func saveAIConversations() {
+        if let data = try? JSONEncoder().encode(aiConversations) { defaults.set(data, forKey: "aiConversations") }
+        defaults.set(activeAIConversationID?.uuidString, forKey: "activeAIConversation")
     }
 
     /**

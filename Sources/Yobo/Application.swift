@@ -40,7 +40,7 @@ final class IslandPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, isKeyWindow,
            let editor = typingReceiver, editor.window === self, editor.wantsFocus,
-           firstResponder !== editor, !(firstResponder is NSTextView),
+           firstResponder !== editor, (firstResponder as? NSTextView)?.isEditable != true,
            event.modifierFlags.intersection([.command, .control, .function]).isEmpty,
            let characters = event.characters, !characters.isEmpty,
            characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
@@ -369,7 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func positionCanvas() {
         guard let screen, let panel else { return }
         let canvasSize = CGSize(width: max(model.expandedSize.width, model.compactPresentationSize.width) + 24,
-                                height: (Utility.allCases.map(\.height).max() ?? model.expandedSize.height) + YoboModel.navigationRevealHeight + 24)
+                                height: max(Utility.allCases.map(\.height).max() ?? 0, YoboModel.aiConversationHeight) + YoboModel.navigationRevealHeight + 24)
         panel.setFrame(NSRect(x: screen.frame.midX - canvasSize.width / 2,
                               y: screen.frame.maxY - canvasSize.height,
                               width: canvasSize.width, height: canvasSize.height), display: false)

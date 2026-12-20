@@ -1,0 +1,143 @@
+import Foundation
+import XCTest
+@testable import Yobo
+
+final class CodexStreamTests: XCTestCase {
+    /**
+     * Verifies fragmented UTF-8 JSONL, real early updates, and final reconciliation.
+     *
+     * Reasoning events must never appear in answer snapshots. A completed item
+     * replaces its accumulated deltas rather than duplicating the same text.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports buffered or corrupted output.
+     * @throws {Error} The fixture executable or production transport fails.
+     * @example
+     * swift test --filter testCodexStreamHandlesFragmentedUnicode
+     */
+    func testCodexStreamHandlesFragmentedUnicode() async throws {
+        let directory = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let updates = LockedAIUpdates()
+        let reply = try await CodexClient(executableURL: directory.appendingPathComponent("codex"))
+            .answer(to: [AIMessage(role: "user", content: "normal")], onUpdate: { updates.append($0) })
+        XCTAssertEqual(reply, "안녕하세요.")
+        XCTAssertEqual(updates.values.first, "안녕")
+        XCTAssertEqual(updates.values.last, reply)
+        XCTAssertFalse(updates.values.contains(where: { $0.contains("private reasoning") }))
+    }
+
+    /**
+     * Verifies cancellation unblocks a native pipe read and terminates its child.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports a late success or stalled process.
+     * @throws {Error} The fixture cannot be created or its wait is interrupted.
+     * @example
+     * swift test --filter testCodexStreamCancellationUnblocksRead
+     */
+    func testCodexStreamCancellationUnblocksRead() async throws {
+        let directory = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let updates = LockedAIUpdates()
+        let client = CodexClient(executableURL: directory.appendingPathComponent("codex"))
+        let request = Task { try await client.answer(to: [AIMessage(role: "user", content: "cancel")], onUpdate: { updates.append($0) }) }
+        for _ in 0..<200 {
+            if !updates.values.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(updates.values.isEmpty)
+        let start = Date()
+        request.cancel()
+        do { _ = try await request.value; XCTFail("A cancelled stream completed successfully.") }
+        catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+    }
+
+    /**
+     * Verifies provider failures cannot be returned as successful partial answers.
+     *
+     * @async
+     * @returns {Void} No value; a quota failure retains its actionable error type.
+     * @throws {Error} The fixture executable cannot be created.
+     * @example
+     * swift test --filter testCodexStreamFailureDoesNotCompletePartialAnswer
+     */
+    func testCodexStreamFailureDoesNotCompletePartialAnswer() async throws {
+        let directory = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        do {
+            _ = try await CodexClient(executableURL: directory.appendingPathComponent("codex"))
+                .answer(to: [AIMessage(role: "user", content: "fail")])
+            XCTFail("A failed turn was returned as an answer.")
+        } catch CodexClientError.usageLimit {} catch { XCTFail("Unexpected transport error: \(error)") }
+    }
+
+    /**
+     * Creates a local protocol fixture without contacting Codex or real credentials.
+     *
+     * The script handles initialization, fragmented text, completion, and a stalled
+     * generation. It validates the production launch's disabled MCP configuration.
+     *
+     * @returns {URL} The temporary executable directory owned by the caller.
+     * @throws {Error} File creation or executable permissions cannot be applied.
+     * @example
+     * let directory = try makeFixture()
+     */
+    private func makeFixture() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Yobo-Protocol-Test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let script = #"""
+        #!/usr/bin/env python3
+        import json, sys, time
+        assert 'mcp_servers={}' in sys.argv and 'stdio://' in sys.argv
+        for line in sys.stdin:
+            message = json.loads(line)
+            identifier = message.get('id')
+            if identifier == 0:
+                print(json.dumps({'id': 0, 'result': {}}), flush=True)
+            elif identifier == 1:
+                assert message['params']['ephemeral'] and message['params']['approvalPolicy'] == 'never'
+                print(json.dumps({'id': 1, 'result': {'thread': {'id': 'fixture-thread'}}}), flush=True)
+            elif identifier == 2:
+                question = json.loads(message['params']['input'][0]['text'])[-1]['content']
+                prefix = {'threadId': 'fixture-thread', 'turnId': 'fixture-turn'}
+                event = {'method': 'item/agentMessage/delta', 'params': dict(prefix, itemId='answer', delta='안녕')}
+                data = (json.dumps(event, ensure_ascii=False) + '\n').encode()
+                cut = data.index('안'.encode()) + 1
+                sys.stdout.buffer.write(data[:cut]); sys.stdout.buffer.flush()
+                time.sleep(0.02)
+                sys.stdout.buffer.write(data[cut:]); sys.stdout.buffer.flush()
+                print(json.dumps({'method': 'item/reasoning/textDelta', 'params': dict(prefix, delta='private reasoning')}), flush=True)
+                if question == 'cancel':
+                    time.sleep(30)
+                time.sleep(0.15)
+                if question == 'fail':
+                    print(json.dumps({'method': 'turn/completed', 'params': dict(prefix, turn={'status': 'failed', 'error': {'message': 'quota exceeded'}})}), flush=True)
+                else:
+                    print(json.dumps({'method': 'item/agentMessage/delta', 'params': dict(prefix, itemId='answer', delta='하세요')}), flush=True)
+                    print(json.dumps({'method': 'item/completed', 'params': dict(prefix, item={'type': 'agentMessage', 'id': 'answer', 'text': '안녕하세요.'})}), flush=True)
+                    print(json.dumps({'method': 'turn/completed', 'params': dict(prefix, turn={'status': 'completed'})}), flush=True)
+        """#
+        let executable = directory.appendingPathComponent("codex")
+        try Data(script.utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        return directory
+    }
+}
+
+private final class LockedAIUpdates: @unchecked Sendable {
+    private let lock = NSLock()
+    private var snapshots: [String] = []
+    var values: [String] { lock.withLock { snapshots } }
+
+    /**
+     * Records transport callbacks safely across the worker and test executors.
+     *
+     * @param {String} text - The accumulated assistant answer.
+     * @returns {Void} No value; readers receive a consistent snapshot.
+     * @example
+     * updates.append("안녕")
+     */
+    func append(_ text: String) { lock.withLock { snapshots.append(text) } }
+}

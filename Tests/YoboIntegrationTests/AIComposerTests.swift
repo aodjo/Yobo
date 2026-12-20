@@ -4,6 +4,38 @@ import XCTest
 
 final class AIComposerTests: XCTestCase {
     /**
+     * Verifies Return sends a retained follow-up after reopening conversation history.
+     *
+     * The answer view already presents the follow-up input, so its retained draft
+     * must submit on the first Return without requiring an extra mode-switch key.
+     *
+     * @returns {Void} No value; XCTest reports a swallowed submission or lost context.
+     * @throws {Error} The production editor or saved conversation cannot be found.
+     * @example
+     * swift test --filter testReopenedConversationSubmitsRetainedFollowUpOnReturn
+     */
+    @MainActor func testReopenedConversationSubmitsRetainedFollowUpOnReturn() throws {
+        let suite = "dev.aodjo.Yobo.follow-up-return.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, aiClient: ComposerReplyClient(), musicStore: isolatedMusicStore())
+        let (window, editor) = try makeEditor(model: model)
+        defer { window.close(); model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.aiDraft = "첫 질문"
+        model.submitAIQuestion()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let identifier = try XCTUnwrap(model.activeAIConversationID)
+        model.aiDraft = "저장된 대화의 후속 질문"
+        model.openAIConversation(identifier)
+        XCTAssertFalse(model.composing)
+        XCTAssertTrue(model.aiAnswerPresented)
+        editor.insertNewline(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(model.aiQuestion, "저장된 대화의 후속 질문")
+        XCTAssertEqual(model.aiMessages.count, 4)
+        XCTAssertEqual(model.aiDraft, "")
+    }
+
+    /**
      * Verifies that the mounted keyboard receiver cannot intercept file drags.
      *
      * A saved draft and selection must remain invisible over Dropfile. A transient

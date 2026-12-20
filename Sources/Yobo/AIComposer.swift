@@ -4,7 +4,7 @@ import SwiftUI
 struct AIComposerHome: View {
     @ObservedObject var model: YoboModel
 
-    private var engaged: Bool { model.composing || model.aiAnswerPresented }
+    private var engaged: Bool { model.composing || model.aiAnswerPresented || model.aiHistoryPresented }
 
     var body: some View {
         GeometryReader { geometry in
@@ -14,41 +14,13 @@ struct AIComposerHome: View {
                 .opacity(engaged ? 0 : 1)
                 .animation(.easeOut(duration: model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.08 : 0.22),
                            value: engaged)
-            if model.isAskingAI {
-                HStack {
-                    Spacer()
-                    ProgressView().controlSize(.mini)
-                    Button { model.cancelAIQuestion() } label: {
-                        Image(systemName: "stop.fill").font(.system(size: 10)).frame(width: 28, height: 28)
-                    }
-                    .buttonStyle(SoftButtonStyle())
-                    .help("질문 취소")
-                    .accessibilityLabel("AI 질문 취소")
-                }
-                .frame(height: 48)
-                .foregroundStyle(Palette.secondary)
-            }
-            if model.aiAnswerPresented {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 9) {
-                        Text(model.aiQuestion).font(.system(size: 11)).foregroundStyle(Palette.secondary)
-                        if let error = model.aiError {
-                            Text(error).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
-                            Button("문장 수정") { model.beginComposing() }
-                                .font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(Palette.accent)
-                        } else if !model.aiAnswer.isEmpty {
-                            Text(model.aiAnswer).font(.system(size: 13)).foregroundStyle(.white.opacity(0.9))
-                                .textSelection(.enabled)
-                                .accessibilityIdentifier("ai.answer")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(height: 78)
-                .padding(.top, 50)
+            if model.aiHistoryPresented {
+                AIConversationHistory(model: model).padding(.top, 44)
+            } else if model.aiThreadVisible {
+                AIConversationTranscript(model: model).padding(.top, 44)
             }
         }
-        .frame(height: Utility.home.height)
+        .frame(height: model.aiHistoryPresented || model.aiThreadVisible ? YoboModel.aiConversationHeight : Utility.home.height)
         .accessibilityLabel(engaged ? "Yobo AI" : "Yobo 홈")
     }
 }

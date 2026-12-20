@@ -85,7 +85,7 @@ final class AIComposerTests: XCTestCase {
      * Verifies that only a fresh Backspace dismisses an empty editor after deletion.
      *
      * The editor must remain mounted after becoming invisible so the next key and
-     * the native undo history keep working after returning to the eyes.
+     * the native undo history keep working after returning to Focus.
      *
      * @returns {Void} No value; XCTest reports stale modes or lost restored text.
      * @throws {Error} The production editor cannot be found.
@@ -99,7 +99,9 @@ final class AIComposerTests: XCTestCase {
         let (window, editor) = try makeEditor(model: model)
         defer { window.close(); model.shutdown(); defaults.removePersistentDomain(forName: suite) }
         XCTAssertTrue(window.makeFirstResponder(editor))
-        editor.insertText("안녕", replacementRange: NSRange(location: NSNotFound, length: 0))
+        model.select(.focus)
+        editor.insertText("안", replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertText("녕", replacementRange: NSRange(location: NSNotFound, length: 0))
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         editor.breakUndoCoalescing()
         editor.selectAll(nil)
@@ -108,12 +110,14 @@ final class AIComposerTests: XCTestCase {
                 timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{7f}",
                 charactersIgnoringModifiers: "\u{7f}", isARepeat: repeatKey, keyCode: 51))
             XCTAssertTrue(model.composing)
+            XCTAssertEqual(model.selected, .home)
             editor.keyDown(with: event)
             XCTAssertEqual(model.aiDraft, "")
             if repeatKey { RunLoop.main.run(until: Date().addingTimeInterval(1.7)) }
         }
         XCTAssertFalse(model.composing)
         XCTAssertFalse(model.aiAnswerPresented)
+        XCTAssertEqual(model.selected, .focus)
         XCTAssertTrue(findEditor(in: window.contentView!) === editor)
         XCTAssertTrue(NSApp.sendAction(#selector(AIComposerTextView.undo(_:)), to: editor, from: nil))
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))

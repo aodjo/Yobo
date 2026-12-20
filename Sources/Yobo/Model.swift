@@ -173,6 +173,7 @@ final class YoboModel: ObservableObject {
     private var timer: Timer?
     private var toastTask: Task<Void, Never>?
     private var accessedURLs: [URL] = []
+    private var aiReturnState: (utility: Utility, homeMusic: Bool)?
     private var fileDragReturnState: (utility: Utility, expanded: Bool, homeMusic: Bool)?
 
     var homeHeight: CGFloat {
@@ -429,6 +430,22 @@ final class YoboModel: ObservableObject {
     }
 
     /**
+     * Remembers the surface underneath AI before switching to the editor.
+     *
+     * Native text insertion and marked-text updates can both enter the composer
+     * repeatedly. Only a new source surface replaces the original destination.
+     *
+     * @returns {Void} No value. Paused music on the automatic Home is retained.
+     * @example
+     * rememberAIOrigin()
+     */
+    private func rememberAIOrigin() {
+        if selected != .home || (!composing && !aiAnswerPresented && !aiHistoryPresented) {
+            aiReturnState = (selected, homeShowsMusic)
+        }
+    }
+
+    /**
      * Reveals the AI draft when the island receives native text input.
      *
      * The editor stays mounted while utilities change, preserving the first input
@@ -439,6 +456,7 @@ final class YoboModel: ObservableObject {
      * model.beginComposing()
      */
     func beginComposing() {
+        rememberAIOrigin()
         select(.home)
         aiHistoryPresented = false
         withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) {
@@ -458,6 +476,7 @@ final class YoboModel: ObservableObject {
      * model.endComposing()
      */
     func endComposing() {
+        aiReturnState = nil
         withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.22)) {
             composing = false
             aiAnswerPresented = false
@@ -466,7 +485,7 @@ final class YoboModel: ObservableObject {
     }
 
     /**
-     * Returns to idle Home on a separate Backspace press in an empty composer.
+     * Restores the previous surface on a fresh Backspace in an empty composer.
      *
      * Only the active text composer is dismissed. Clearing the draft while sending
      * a question must not hide its pending or completed answer.
@@ -476,8 +495,14 @@ final class YoboModel: ObservableObject {
      * model.finishEmptyDraft()
      */
     func finishEmptyDraft() {
-        guard selected == .home, composing, aiDraft.isEmpty else { return }
+        guard selected == .home, composing, !aiHistoryPresented, aiDraft.isEmpty else { return }
+        let previous = aiReturnState
+        if let previous { select(previous.utility) }
         endComposing()
+        if previous?.homeMusic == true, music.current?.track != nil, !homeShowsMusic {
+            homeShowsMusic = true
+            onResize?()
+        }
     }
 
     /**
@@ -553,6 +578,7 @@ final class YoboModel: ObservableObject {
      */
     func toggleAIHistory() {
         guard !isAskingAI else { return }
+        rememberAIOrigin()
         let showingHistory = selected == .home && aiHistoryPresented
         select(.home)
         aiHistoryPresented = !showingHistory

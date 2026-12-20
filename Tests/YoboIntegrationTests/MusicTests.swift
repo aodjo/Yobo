@@ -331,6 +331,14 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(store.current?.playing, false)
         XCTAssertTrue(model.homeShowsMusic)
         model.beginComposing()
+        model.finishEmptyDraft()
+        XCTAssertTrue(model.homeShowsMusic)
+        model.toggleUtility(.music)
+        model.beginComposing()
+        model.finishEmptyDraft()
+        XCTAssertEqual(model.selected, .music)
+        model.toggleUtility(.music)
+        model.beginComposing()
         model.aiDraft = "작성 중인 질문"
         XCTAssertFalse(model.homeShowsMusic)
         model.expanded = false

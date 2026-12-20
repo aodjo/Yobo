@@ -286,15 +286,11 @@ struct SettingsView: View {
                 HStack {
                     Text("세션 시간")
                     Spacer(minLength: 16)
-                    Picker("세션 시간", selection: Binding(
+                    FocusDurationPicker(selection: Binding(
                         get: { Int(model.focus.duration / 60) },
-                        set: { model.resetFocus(minutes: $0) })) {
-                        ForEach([15, 25, 50], id: \.self) { minutes in
-                            Text("\(minutes)분").tag(minutes)
-                        }
-                    }
-                    .labelsHidden().pickerStyle(.segmented).frame(width: 218)
-                    .disabled(model.focus.running)
+                        set: { model.resetFocus(minutes: $0) }))
+                        .frame(width: 218)
+                        .disabled(model.focus.running)
                 }
                 .padding(16)
             }
@@ -344,5 +340,54 @@ struct SettingsView: View {
             .font(.system(size: 13))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct FocusDurationPicker: View {
+    @Binding var selection: Int
+    @Namespace private var segments
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    private let durations = [15, 25, 50]
+
+    var body: some View {
+        if #available(macOS 26, *) {
+            HStack(spacing: 0) {
+                ForEach(durations, id: \.self) { minutes in
+                    let selected = selection == minutes
+                    Button {
+                        if !selected { selection = minutes }
+                    } label: {
+                        Text("\(minutes)분")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white.opacity(selected ? 1 : 0.72))
+                            .frame(maxWidth: .infinity, minHeight: 28)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .matchedGeometryEffect(id: minutes, in: segments)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .background {
+                Color.clear
+                    .glassEffect(.regular.tint(Palette.accent.opacity(0.32)), in: Capsule())
+                    .matchedGeometryEffect(id: selection, in: segments, isSource: false)
+                    .allowsHitTesting(false)
+            }
+            .padding(3)
+            .background(.black.opacity(0.28), in: Capsule())
+            .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: selection)
+            .opacity(isEnabled ? 1 : 0.5)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("세션 시간")
+        } else {
+            Picker("세션 시간", selection: $selection) {
+                ForEach(durations, id: \.self) { minutes in
+                    Text("\(minutes)분").tag(minutes)
+                }
+            }
+            .labelsHidden().pickerStyle(.segmented)
+        }
     }
 }

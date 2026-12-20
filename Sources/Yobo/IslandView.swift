@@ -136,20 +136,6 @@ struct IslandView: View {
                 .frame(width: model.expandedSize.width, alignment: .top)
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            if model.selected == .home && model.aiThreadVisible {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(.white.opacity(0.035))
-                    .frame(height: model.aiEditorHeight)
-                    .padding(.horizontal, 27).padding(.top, model.aiEditorTop)
-                    .allowsHitTesting(false)
-                if model.aiDraft.isEmpty && !model.isAskingAI {
-                    Text("이어서 물어보기")
-                        .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 35).padding(.top, model.aiEditorTop + 12)
-                        .allowsHitTesting(false)
-                }
-            }
             AIComposerEditor(text: $model.aiDraft,
                              presented: model.selected == .home && !model.aiHistoryPresented && (model.composing || model.aiAnswerPresented),
                              wantsFocus: model.expanded && model.selected != .notes && !model.fileDragActive && !model.aiHistoryPresented,

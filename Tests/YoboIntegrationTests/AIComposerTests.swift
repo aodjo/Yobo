@@ -104,7 +104,9 @@ final class AIComposerTests: XCTestCase {
         editor.breakUndoCoalescing()
         editor.selectAll(nil)
         editor.deleteBackward(nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+        XCTAssertTrue(model.composing)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         XCTAssertEqual(model.aiDraft, "")
         XCTAssertFalse(model.composing)
         XCTAssertFalse(model.aiAnswerPresented)
@@ -116,8 +118,9 @@ final class AIComposerTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(#selector(AIComposerTextView.redo(_:)), to: editor, from: nil))
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertEqual(model.aiDraft, "")
-        XCTAssertFalse(model.composing)
+        XCTAssertTrue(model.composing)
         editor.insertText("다시", replacementRange: NSRange(location: NSNotFound, length: 0))
+        RunLoop.main.run(until: Date().addingTimeInterval(1.6))
         XCTAssertEqual(model.aiDraft, "다시")
         XCTAssertTrue(model.composing)
     }
@@ -148,6 +151,8 @@ final class AIComposerTests: XCTestCase {
         editor.unmarkText()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertFalse(editor.hasMarkedText())
+        XCTAssertTrue(model.composing)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.6))
         XCTAssertFalse(model.composing)
     }
 

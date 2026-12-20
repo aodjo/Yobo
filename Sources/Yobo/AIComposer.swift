@@ -105,6 +105,7 @@ struct AIComposerEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.text = $text
         context.coordinator.onEmpty = onEmpty
+        if !presented { context.coordinator.emptyDraftTask?.cancel() }
         scroll.alphaValue = presented ? 1 : 0
         guard let editor = scroll.documentView as? AIComposerTextView else { return }
         editor.onBegin = onBegin
@@ -124,6 +125,8 @@ struct AIComposerEditor: NSViewRepresentable {
         var text: Binding<String>
         var updatingBinding = false
         var onEmpty: () -> Void
+        var emptyDraftTask: Task<Void, Never>?
+        private static let emptyDraftDelay = Duration.milliseconds(1500) /** Keeps the editor available during a brief pause between edits. */
 
         /**
          * Retains the AI draft binding independently of the note editor.
@@ -141,8 +144,8 @@ struct AIComposerEditor: NSViewRepresentable {
         /**
          * Saves native edits while leaving marked-text ownership with the input method.
          *
-         * Empty-state checks run after the native edit finishes and inspect current
-         * marked text, so a provisional blank does not dismiss an active input method.
+         * Each edit cancels the previous delay. Only a committed blank that stays
+         * empty through the grace period can dismiss the native editor.
          *
          * @param {Notification} notification - The native text-change notification.
          * @returns {Void} No value; the binding persists the current draft.
@@ -154,7 +157,10 @@ struct AIComposerEditor: NSViewRepresentable {
             updatingBinding = true
             defer { updatingBinding = false }
             text.wrappedValue = editor.string
-            DispatchQueue.main.async { [weak self, weak editor] in
+            emptyDraftTask?.cancel()
+            guard editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            emptyDraftTask = Task { @MainActor [weak self, weak editor] in
+                do { try await Task.sleep(for: Self.emptyDraftDelay) } catch { return }
                 guard let editor, !editor.hasMarkedText(),
                       editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                 self?.onEmpty()

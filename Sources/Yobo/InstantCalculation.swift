@@ -99,10 +99,13 @@ private struct Arithmetic {
     }
 
     /**
-     * Reads a signed decimal, parenthesized expression, or postfix percentage.
+     * Reads a decimal or group with optional factorial and percentage suffixes.
      *
-     * @returns {Decimal} The operand with its sign and percentage applied.
-     * @throws {Failure} The number or group is incomplete.
+     * Factorial binds before the leading sign. A negative value inside a group
+     * or a fractional operand cannot be used as a factorial argument.
+     *
+     * @returns {Decimal} The operand after postfix operations and its leading sign.
+     * @throws {Failure} The operand is incomplete or its factorial is undefined.
      * @example
      * let fraction = try parser.operand()
      */
@@ -124,7 +127,38 @@ private struct Arithmetic {
                   let number = Decimal(string: token.replacingOccurrences(of: ",", with: ""), locale: Locale(identifier: "en_US_POSIX")) else { throw Failure.incomplete }
             value = number
         }
+        if next == "!" {
+            index += 1
+            hasOperation = true
+            value = try factorial(value)
+        }
         if next == "%" { index += 1; hasOperation = true; value /= 100 }
         return negative ? -value : value
+    }
+
+    /**
+     * Computes an exact factorial within the decimal calculator's precision.
+     *
+     * The empty product is one. Multiplication stops at the first precision
+     * loss, so large arguments cannot cause unbounded work or rounded answers.
+     *
+     * @param {Decimal} value - A nonnegative integer.
+     * @returns {Decimal} The exact factorial.
+     * @throws {Failure} The argument is invalid or the result cannot be represented.
+     * @example
+     * let six = try factorial(3)
+     */
+    private func factorial(_ value: Decimal) throws -> Decimal {
+        guard value >= 0 else { throw Failure.undefined }
+        var product: Decimal = 1
+        var factor: Decimal = 0
+        while factor < value {
+            factor += 1
+            guard factor <= value else { throw Failure.undefined }
+            var result = Decimal()
+            guard NSDecimalMultiply(&result, &product, &factor, .plain) == .noError else { throw Failure.undefined }
+            product = result
+        }
+        return product
     }
 }

@@ -3,6 +3,24 @@ import XCTest
 
 final class InstantCalculationTests: XCTestCase {
     /**
+     * Checks factorial precedence, the empty product and invalid arguments.
+     *
+     * @returns {Void} XCTest reports incorrect results or loss of precision.
+     * @example
+     * swift test --filter testFactorial
+     */
+    func testFactorial() {
+        XCTAssertEqual(InstantCalculation.parse("3!"), .number(6))
+        XCTAssertEqual(InstantCalculation.parse("0!"), .number(1))
+        XCTAssertEqual(InstantCalculation.parse("(2 + 3)! / 4! ="), .number(5))
+        XCTAssertEqual(InstantCalculation.parse("-3! + 2 * 4!"), .number(42))
+        for invalid in ["(-2)!", "0.5!", "3.2!", "999999999999!"] {
+            XCTAssertEqual(InstantCalculation.parse(invalid), .invalid)
+        }
+        XCTAssertNil(InstantCalculation.parse("3! 설명해줘"))
+    }
+
+    /**
      * Checks decimal arithmetic and ensures partial expressions stay editable.
      *
      * @returns {Void} XCTest reports incorrect precedence or accidental matches.

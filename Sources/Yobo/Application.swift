@@ -78,6 +78,7 @@ final class IslandPanel: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = YoboModel()
     private var panel: IslandPanel!
+    private lazy var accessSetup = AccessSetupController(model: model)
     private var settingsController: SettingsWindowController?
     private var screen: NSScreen?
     private var previousApp: NSRunningApplication?
@@ -96,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /**
      * Constructs the island, restores local state, and installs passive input monitors.
      *
-     * The first launch opens Home so the app is immediately discoverable.
+     * First launch offers optional system access setup when permission is missing.
      * Subsequent launches retain the last utility and remain compact.
      *
      * @param {Notification} notification - AppKit's application launch notification.
@@ -117,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.expand(activate: false)
         }
         model.onResize = { [weak self] in self?.retarget() }
+        model.onOpenAccessSetup = { [weak self] in self?.accessSetup.present(openSettings: true) }
         model.onOpenSettings = { [weak self] in self?.openSettings() }
         model.onSuspendCollapse = { [weak self] suspended in self?.suspendCollapse = suspended }
         fileDragMonitor.onBegin = { [weak self] in self?.model.beginFileDragPreview() }
@@ -168,7 +170,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         observers.append(wakeObserver)
         UserDefaults.standard.set(true, forKey: "hasLaunched")
-        if isFirstLaunch || CommandLine.arguments.contains("--expanded") {
+        if CommandLine.arguments.contains("--access-setup") {
+            accessSetup.present(openSettings: true)
+        } else if isFirstLaunch && !model.trusted {
+            accessSetup.present(openSettings: false)
+        } else if isFirstLaunch || CommandLine.arguments.contains("--expanded") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.expand() }
         }
     }

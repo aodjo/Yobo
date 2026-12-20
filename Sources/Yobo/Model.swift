@@ -173,6 +173,7 @@ final class YoboModel: ObservableObject {
     var onToggle: (() -> Void)?
     var onRevealForDrop: (() -> Void)?
     var onResize: (() -> Void)?
+    var onOpenAccessSetup: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onSuspendCollapse: ((Bool) -> Void)?
     private let defaults: UserDefaults
@@ -943,22 +944,6 @@ final class YoboModel: ObservableObject {
      * saveFocus()
      */
     private func saveFocus() { defaults.set(try? JSONEncoder().encode(focus), forKey: "focusClock") }
-
-    /**
-     * Requests Accessibility access for the global double-Command shortcut.
-     *
-     * The system owns the approval UI; the app never changes the user's permission.
-     * Clicking the island remains available without this permission.
-     *
-     * @returns {Void} No value.
-     * @example
-     * model.requestKeyboardPermission()
-     */
-    func requestKeyboardPermission() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-    }
 
     /**
      * Opens one native picker for files and folders in the unified pinned collection.

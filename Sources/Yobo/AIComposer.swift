@@ -233,8 +233,9 @@ final class AIComposerTextView: NSTextView {
     /**
      * Restores draft focus only when the island itself becomes the key window.
      *
-     * Utility and settings windows keep their own input. Closed islands never
-     * request keyboard focus or receive typing from another application.
+     * The panel retains a weak receiver for typing after music controls take
+     * focus. Utility and settings windows keep their own input. Closed islands
+     * never request keyboard focus or receive typing from another application.
      *
      * @returns {Void} No value; previous window observers are removed.
      * @example
@@ -245,6 +246,7 @@ final class AIComposerTextView: NSTextView {
         if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
         keyObserver = nil
         guard let window else { return }
+        (window as? IslandPanel)?.typingReceiver = self
         keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.requestFocus() }
         }

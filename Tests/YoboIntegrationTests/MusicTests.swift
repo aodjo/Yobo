@@ -4,6 +4,68 @@ import XCTest
 
 final class MusicTests: XCTestCase {
     /**
+     * Verifies native first-key delivery from music Home without pre-focusing a draft.
+     *
+     * Music layout and controls can leave the panel as its first responder. The
+     * original key must still reveal the composer, retain the first character,
+     * and submit on Return without sending real AI requests or controlling players.
+     * A file preview must continue to suppress the same keyboard receiver.
+     *
+     * @async
+     * @returns {Void} No value; XCTest reports lost keys or a missing reply.
+     * @throws {Error} Native event construction or fixture waiting fails.
+     * @example
+     * swift test --filter testMusicHomeRoutesFirstKeyAndSubmits
+     */
+    @MainActor func testMusicHomeRoutesFirstKeyAndSubmits() async throws {
+        _ = NSApplication.shared
+        let suite = "dev.aodjo.Yobo.music-native-input.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let provider = FixtureMusicProvider()
+        await provider.setSnapshot(MusicSnapshot(player: .spotify, track: fixtureTrack("keyboard"), playing: true))
+        let model = YoboModel(defaults: defaults, aiClient: MusicHomeReplyClient(),
+                              musicStore: MusicStore(provider: provider, lyricProvider: FixtureLyricsProvider()))
+        let window = IslandPanel(contentRect: NSRect(x: -10000, y: -10000, width: 624, height: 248),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close(); model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        let canvas = IslandCanvas(model: model)
+        window.contentView = canvas
+        canvas.setIslandSize(model.expandedSize)
+        model.expanded = true
+        window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(window.isKeyWindow)
+        XCTAssertTrue(model.homeShowsMusic)
+        XCTAssertTrue(window.makeFirstResponder(window))
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                               timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                               characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
+        model.beginFileDragPreview()
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(window.makeFirstResponder(window))
+        window.sendEvent(key)
+        XCTAssertEqual(model.aiDraft, "")
+        XCTAssertEqual(model.selected, .dropfile)
+        model.endFileDragPreview()
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(window.makeFirstResponder(window))
+        window.sendEvent(key)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(model.aiDraft, "a")
+        XCTAssertTrue(model.composing)
+        XCTAssertFalse(model.homeShowsMusic)
+        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                 timestamp: 0.1, windowNumber: window.windowNumber, context: nil,
+                                                 characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        window.sendEvent(enter)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(model.aiQuestion, "a")
+        XCTAssertEqual(model.aiAnswer, "Music home reply")
+        XCTAssertTrue(model.aiAnswerPresented)
+    }
+
+    /**
      * Verifies source priority and playback projection without controlling real apps.
      *
      * A playing source wins over a paused one; explicit selection remains stable.
@@ -369,6 +431,19 @@ final class MusicTests: XCTestCase {
     private func fixtureTrack(_ identifier: String) -> MusicTrack {
         MusicTrack(id: identifier, title: "Track", artist: "Artist", album: "Album", duration: 180)
     }
+}
+
+private struct MusicHomeReplyClient: AIResponding {
+    /**
+     * Supplies an isolated reply for the native music-to-composer transition.
+     *
+     * @async
+     * @param {AIMessage[]} conversation - The submitted test messages.
+     * @returns {String} A deterministic reply without invoking a logged-in provider.
+     * @example
+     * let reply = try await client.answer(to: messages)
+     */
+    func answer(to conversation: [AIMessage]) async throws -> String { "Music home reply" }
 }
 
 private actor FixtureMusicProvider: MusicProviding {

@@ -21,8 +21,33 @@ enum Yobo {
 }
 
 final class IslandPanel: NSPanel {
+    weak var typingReceiver: AIComposerTextView?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /**
+     * Restores direct typing after music content has taken keyboard focus.
+     *
+     * The original printable event continues through AppKit and the native input
+     * method after restoring the mounted composer. Shortcuts, navigation keys,
+     * other text editors, closed islands, and file previews retain their routing.
+     *
+     * @param {NSEvent} event - The native event addressed to this island window.
+     * @returns {Void} No value; each event is dispatched exactly once.
+     * @example
+     * panel.sendEvent(keyEvent)
+     */
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, isKeyWindow,
+           let editor = typingReceiver, editor.window === self, editor.wantsFocus,
+           firstResponder !== editor, !(firstResponder is NSTextView),
+           event.modifierFlags.intersection([.command, .control, .function]).isEmpty,
+           let characters = event.characters, !characters.isEmpty,
+           characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+            makeFirstResponder(editor)
+        }
+        super.sendEvent(event)
+    }
 
     /**
      * Allows the borderless panel to reach the physical display edge above the menu bar.

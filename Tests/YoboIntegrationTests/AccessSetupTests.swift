@@ -48,3 +48,25 @@ extension AccessSetupTests {
         XCTAssertEqual(AccessStrip.origin(window: window, visible: visible).x, visible.minX)
     }
 }
+
+extension AccessSetupTests {
+    /**
+     * Ensures the floating guide follows only the original window and pane.
+     *
+     * @returns {Void} XCTest reports a stale title, wrong window or lost return.
+     * @example
+     * swift test --filter testGuideTarget
+     */
+    func testGuideTarget() {
+        var target = AccessTarget()
+        let now = target.started + 1
+        XCTAssertFalse(target.matches(id: 1, title: "개인정보 보호 및 보안", now: now - 0.9))
+        XCTAssertTrue(target.matches(id: 1, title: "기기 제어 및 데이터 접근", now: now))
+        XCTAssertFalse(target.matches(id: 2, title: "기기 제어 및 데이터 접근", now: now))
+        XCTAssertFalse(target.matches(id: 1, title: "개인정보 보호 및 보안", now: now))
+        XCTAssertTrue(target.matches(id: 1, title: "기기 제어 및 데이터 접근", now: now))
+        var restricted = AccessTarget()
+        XCTAssertTrue(restricted.matches(id: 5, title: nil, now: now))
+        XCTAssertFalse(restricted.matches(id: 6, title: nil, now: now))
+    }
+}

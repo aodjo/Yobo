@@ -7,7 +7,7 @@ final class AccessSetupController {
     private let strip = NSPanel(contentRect: NSRect(origin: .zero, size: AccessStrip.size),
                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private var tracking: Timer?
-    private var missingSince: TimeInterval?
+    private var target = AccessTarget()
     private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 284, height: 236),
                                 styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
 
@@ -58,7 +58,7 @@ final class AccessSetupController {
             return
         }
         panel.orderOut(nil)
-        missingSince = ProcessInfo.processInfo.systemUptime
+        target = AccessTarget()
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else { timer.invalidate(); return }
@@ -84,10 +84,10 @@ final class AccessSetupController {
     }
 
     /**
-     * Tracks only visible System Settings window geometry, without reading its UI.
+     * Tracks the foreground settings window without prompting for additional access.
      *
      * Quartz uses the primary display's top left. AppKit uses its bottom left.
-     * Allow a cold launch before falling back to the standalone setup panel.
+     * An inactive window never triggers the standalone setup panel.
      *
      * @returns {Void} Moves the strip only when its anchor changes.
      * @example
@@ -95,30 +95,78 @@ final class AccessSetupController {
      */
     private func followSettings() {
         let screens = NSScreen.screens
-        let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.processIdentifier
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        guard let pid, let primary = screens.first,
-              let window = windows?.first(where: {
-                  $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0
-              }),
-              let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-              let rect = CGRect(dictionaryRepresentation: bounds), rect.width >= AccessStrip.size.width else {
-            let now = ProcessInfo.processInfo.systemUptime
-            if missingSince == nil { missingSince = now }
-            if now - (missingSince ?? now) > (strip.isVisible ? 0.4 : 5) {
-                let fallback = !strip.isVisible
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier == "com.apple.systempreferences" else {
+            strip.orderOut(nil)
+            if target.windowID == nil && now - target.started > 5 ||
+                target.windowID != nil && NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").isEmpty {
                 stopTracking()
-                if fallback { present(openSettings: false) }
             }
             return
         }
-        missingSince = nil
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        guard let primary = screens.first,
+              let window = windows?.first(where: {
+                  $0[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier && $0[kCGWindowLayer as String] as? Int == 0
+              }),
+              let id = window[kCGWindowNumber as String] as? CGWindowID,
+              let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: bounds), rect.width >= AccessStrip.size.width else {
+            strip.orderOut(nil)
+            if now - target.started > 5 { stopTracking() }
+            return
+        }
+        var title = window[kCGWindowName as String] as? String
+        if title?.isEmpty != false, AXIsProcessTrusted() {
+            let application = AXUIElementCreateApplication(app.processIdentifier)
+            var focused: CFTypeRef?
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString, &focused) == .success,
+               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID(),
+               AXUIElementCopyAttributeValue(focused as! AXUIElement, kAXTitleAttribute as CFString, &value) == .success {
+                title = value as? String
+            }
+        }
+        guard target.matches(id: id, title: title, now: now) else {
+            strip.orderOut(nil)
+            return
+        }
         let frame = CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
         let anchor = CGPoint(x: frame.midX, y: frame.minY + 1)
         let screen = screens.first { $0.frame.contains(anchor) } ?? screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) } ?? primary
         let origin = AccessStrip.origin(window: frame, visible: screen.visibleFrame)
         if strip.frame.origin != origin { strip.setFrameOrigin(origin) }
         if !strip.isVisible { strip.orderFrontRegardless() }
+    }
+}
+
+struct AccessTarget {
+    let started = ProcessInfo.processInfo.systemUptime
+    private(set) var windowID: CGWindowID?
+    private var pane: String?
+
+    /**
+     * Pins the guide to the window and pane opened by the setup link.
+     *
+     * Allow navigation to settle before recording a localized title. When macOS
+     * withholds titles before authorization, use only the foreground window ID.
+     *
+     * @param {CGWindowID} id - Frontmost System Settings window.
+     * @param {String?} title - Pane title when permitted by macOS.
+     * @param {TimeInterval} now - Monotonic time since boot.
+     * @returns {Bool} Whether this is the original permission destination.
+     * @example
+     * let visible = target.matches(id: 42, title: "Accessibility", now: time)
+     */
+    mutating func matches(id: CGWindowID, title: String?, now: TimeInterval) -> Bool {
+        if let windowID, windowID != id { return false }
+        let name = title.flatMap { $0.isEmpty ? nil : $0 }
+        if let pane { return name == pane }
+        guard now - started >= 0.65 else { return false }
+        windowID = id
+        pane = name
+        return true
     }
 }
 

@@ -5,21 +5,22 @@ struct MusicView: View {
     @ObservedObject var music: MusicStore
     var active: Bool
     var reducedMotion: Bool
-    @State private var hoveringArtwork = false
+    private var coverSize: CGFloat { music.lyrics == nil ? 104 : 76 }
 
     var body: some View {
         Group {
             if let snapshot = music.current, let track = snapshot.track {
                 TimelineView(.animation(minimumInterval: 0.1, paused: !active || !snapshot.playing)) { timeline in
                     HStack(alignment: .center, spacing: 0) {
-                        VStack(spacing: 8) {
+                        VStack(spacing: 4) {
                             cover
                             if music.lyrics != nil {
-                                VStack(spacing: 4) {
+                                VStack(spacing: 2) {
                                     Text(track.title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.9))
                                     Text(track.artist).font(.system(size: 10)).foregroundStyle(Palette.secondary)
                                 }
                                 .lineLimit(1).truncationMode(.tail)
+                                transport
                             }
                         }
                         .frame(width: 190)
@@ -86,17 +87,10 @@ struct MusicView: View {
                 RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.055))
                     .overlay { Image(systemName: "music.note").font(.system(size: 23, weight: .light)).foregroundStyle(Palette.tertiary) }
             }
-            if music.lyrics != nil {
-                Color.black.opacity(hoveringArtwork ? 0.55 : 0)
-                transport.opacity(hoveringArtwork ? 1 : 0)
-                    .allowsHitTesting(hoveringArtwork)
-            }
         }
-        .frame(width: music.lyrics == nil ? 104 : 96, height: music.lyrics == nil ? 104 : 96)
+        .frame(width: coverSize, height: coverSize)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
-        .onHover { hoveringArtwork = $0 }
-        .animation(.easeOut(duration: reducedMotion ? 0 : 0.15), value: hoveringArtwork)
         .help(music.current?.player.title ?? "음악")
         .contextMenu {
             Button("자동 선택") { music.selectPlayer(nil) }

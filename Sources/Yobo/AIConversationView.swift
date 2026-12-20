@@ -84,24 +84,8 @@ struct AIConversationHistory: View {
     }
 }
 
-private struct AITranscriptBottom: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-
-    /**
-     * Retains the transcript's bottom position in its scroll coordinate space.
-     *
-     * @param {CGFloat} value - The currently accumulated bottom coordinate.
-     * @param {Function} nextValue - Supplies the next bottom sentinel position.
-     * @returns {Void} No value; readers can distinguish following from older reading.
-     * @example
-     * AITranscriptBottom.reduce(value: &position, nextValue: { 100 })
-     */
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 struct AIConversationTranscript: View {
     @ObservedObject var model: YoboModel
-    @State private var following = true
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -135,12 +119,6 @@ struct AIConversationTranscript: View {
                                 .font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(Palette.accent)
                         }
                     }
-                    Color.clear.frame(height: 1).id("ai.bottom")
-                        .background {
-                            GeometryReader { geometry in
-                                Color.clear.preference(key: AITranscriptBottom.self, value: geometry.frame(in: .named("ai.transcript")).maxY)
-                            }
-                        }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 4)
@@ -150,18 +128,15 @@ struct AIConversationTranscript: View {
                         model.fitAITranscript(to: height)
                     }
                 }
+                .frame(minHeight: model.aiTranscriptHeight, alignment: .top)
+                .id("ai.transcript.content")
             }
-            .coordinateSpace(name: "ai.transcript")
-            .onPreferenceChange(AITranscriptBottom.self) { bottom in following = bottom <= model.aiTranscriptHeight + 26 }
-            .onAppear { proxy.scrollTo("ai.bottom", anchor: .bottom) }
-            .onChange(of: model.aiActivity) { _, activity in
-                if following && activity != nil { proxy.scrollTo("ai.bottom", anchor: .bottom) }
+            .defaultScrollAnchor(.bottom)
+            .onChange(of: model.expanded) { _, expanded in
+                if expanded { proxy.scrollTo("ai.transcript.content", anchor: .bottom) }
             }
-            .onChange(of: model.aiAnswer) { _, _ in
-                if following { proxy.scrollTo("ai.bottom", anchor: .bottom) }
-            }
-            .onChange(of: model.aiMessages.count) { _, _ in
-                if following { proxy.scrollTo("ai.bottom", anchor: .bottom) }
+            .onChange(of: model.activeAIConversationID) { _, _ in
+                proxy.scrollTo("ai.transcript.content", anchor: .bottom)
             }
         }
         .frame(height: model.aiTranscriptHeight)

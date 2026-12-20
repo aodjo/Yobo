@@ -23,6 +23,17 @@ struct UtilitySwitcher: View {
                 utilityButton(.home)
                 HStack(spacing: 10) {
                     utilityButton(.notes)
+                    Button {
+                        model.select(.home)
+                        model.aiHistoryPresented = true
+                    } label: {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundStyle(Palette.secondary)
+                            .frame(width: 28, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(SoftButtonStyle()).disabled(model.isAskingAI)
+                    .help("이전 대화").accessibilityLabel("이전 대화").accessibilityIdentifier("ai.history.open")
                     Button { model.onOpenSettings?() } label: {
                         Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 14, weight: .regular))

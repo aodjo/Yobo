@@ -4,7 +4,7 @@ import SwiftUI
 struct AIConversationToolbar: View {
     @ObservedObject var model: YoboModel
     private var visible: Bool {
-        model.composing || model.aiAnswerPresented || model.aiHistoryPresented || model.navigationRevealed
+        model.composing || model.aiAnswerPresented || model.aiHistoryPresented
     }
 
     var body: some View {

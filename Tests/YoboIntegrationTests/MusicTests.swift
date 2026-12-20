@@ -106,6 +106,7 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(lines.map(\.start), [1.5, 3.5, 4.5])
         XCTAssertEqual(lines.map(\.end), [2.5, 4.5, 10])
         let lyrics = MusicLyrics(lines: lines, source: "fixture")
+        XCTAssertEqual([0, 1.5, 2.5, 3.6, 4.6, 10, 2].map { lyrics.focusIndex(at: $0) }, [0, 0, 0, 1, 2, 2, 0])
         XCTAssertNil(lyrics.activeIndex(at: 0))
         XCTAssertEqual(lyrics.activeIndex(at: 1.5), 0)
         XCTAssertNil(lyrics.activeIndex(at: 2.5))
@@ -114,6 +115,7 @@ final class MusicTests: XCTestCase {
         let plain = MusicLyrics(lines: [MusicLyricLine(id: 0, start: nil, end: nil, text: "Untimed")], source: "fixture")
         XCTAssertFalse(plain.synchronized)
         XCTAssertNil(plain.activeIndex(at: 20))
+        XCTAssertNil(plain.focusIndex(at: 20))
     }
 
     /**

@@ -138,35 +138,55 @@ struct MusicLyricsView: View {
     let lyrics: MusicLyrics
     let position: TimeInterval
     let reducedMotion: Bool
+    @State private var cascade: (target: Int, direction: CGFloat)?
+    private var slide: Animation {
+        reducedMotion ? .easeOut(duration: 0.18) : .spring(duration: 0.56, bounce: 0.24)
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
             let highlighted = lyrics.activeIndex(at: position)
-            let target = highlighted ?? lyrics.lines.lastIndex { ($0.start ?? .infinity) <= position }
-                ?? lyrics.lines.firstIndex { $0.start != nil }
+            let target = lyrics.focusIndex(at: position)
             GeometryReader { viewport in
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: 10) {
                         ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
+                            let distance = index - (cascade?.target ?? index)
+                            let step = !reducedMotion && (1...5).contains(distance) ? min(3, distance) : 0
+                            let bright = target == nil || highlighted == index
                             Text(line.text)
-                                .font(.system(size: 13, weight: highlighted == index ? .semibold : .regular))
-                                .foregroundStyle(.white.opacity(!lyrics.synchronized || highlighted == index ? 0.94 : 0.3))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .opacity(bright ? 1 : 0.38)
+                                .animation(reducedMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.22), value: bright)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .keyframeAnimator(initialValue: CGFloat.zero, trigger: step == 0 ? nil : cascade?.target) { row, lag in
+                                    row.offset(y: lag)
+                                } keyframes: { _ in
+                                    let delay = Double(step) * 0.045
+                                    CubicKeyframe((cascade?.direction ?? 0) * CGFloat(step) * 4, duration: 0.1 + delay / 2)
+                                    SpringKeyframe(0, duration: 0.46 + delay / 2, spring: .init(duration: 0.42, bounce: 0.24))
+                                }
                                 .id(line.id)
                         }
                     }
-                    .padding(.vertical, lyrics.synchronized ? viewport.size.height / 2 : 8)
+                    .padding(.vertical, target != nil ? viewport.size.height / 2 : 8)
                 }
             }
             .mask {
-                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
-                                       .init(color: .black, location: 0.94), .init(color: .clear, location: 1)],
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18),
+                                       .init(color: .black, location: 0.82), .init(color: .clear, location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
             .onChange(of: target, initial: true) { previous, index in
                 guard let index else { return }
-                withAnimation(reducedMotion || previous == index ? nil : .easeInOut(duration: 0.35)) {
+                if let previous, abs(index - previous) == 1, !reducedMotion {
+                    cascade = (index, index < previous ? -1 : 1)
+                } else {
+                    cascade = nil
+                }
+                withAnimation(previous == index ? nil : slide) {
                     proxy.scrollTo(lyrics.lines[index].id, anchor: .center)
                 }
             }

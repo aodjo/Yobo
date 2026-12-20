@@ -85,6 +85,23 @@ struct MusicLyrics: Equatable, Sendable {
     var synchronized: Bool { lines.contains { $0.start != nil } }
 
     /**
+     * Keeps the last sung row centered during breaks, even after a seek.
+     *
+     * The intro anchors the first timed row without highlighting it early.
+     * Plain lyrics retain manual scrolling without a playback target.
+     *
+     * @param {TimeInterval} position - Current playback time in seconds.
+     * @returns {Int?} The row to center, or nil when timing is unavailable.
+     * @example
+     * let center = lyrics.focusIndex(at: 42)
+     */
+    func focusIndex(at position: TimeInterval) -> Int? {
+        guard position.isFinite else { return nil }
+        return lines.lastIndex { ($0.start ?? .infinity) <= position }
+            ?? lines.firstIndex { $0.start != nil }
+    }
+
+    /**
      * Locates the current timed line, preserving instrumental gaps and introductions.
      *
      * Untimed lyrics never invent a playback alignment. Explicit end times clear

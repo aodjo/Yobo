@@ -1,9 +1,10 @@
 import Foundation
 import Security
 
-enum AgentProvider: String, CaseIterable, Sendable {
+enum AgentProvider: String, CaseIterable, Codable, Sendable {
     case codex = "Codex"
     case claude = "Claude"
+    case openRouter = "OpenRouter"
     case api = "API"
 
     static let instructions = "You are Yobo. Answer the latest user message using the provided conversation as context. Respond concisely in Korean unless requested otherwise."
@@ -25,6 +26,10 @@ struct AgentError: LocalizedError {
 struct APIConfiguration: Codable, Equatable, Sendable {
     var address = "https://api.openai.com/v1"
     var model = ""
+    var provider: AgentProvider?
+
+    static let openRouter = APIConfiguration(address: "https://openrouter.ai/api/v1", model: "openrouter/auto", provider: .openRouter)
+    var keychainService: String { provider == .openRouter ? "dev.aodjo.Yobo.openrouter" : "dev.aodjo.Yobo.api" }
 
     /**
      * Resolves a base URL or a complete Chat Completions endpoint.
@@ -38,6 +43,9 @@ struct APIConfiguration: Codable, Equatable, Sendable {
      * let url = try configuration.endpoint()
      */
     func endpoint() throws -> URL {
+        guard provider != .openRouter || address == Self.openRouter.address else {
+            throw AgentError("OpenRouter 주소를 확인해 주세요.")
+        }
         guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               let host = url.host?.lowercased(), !host.isEmpty,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
@@ -105,7 +113,7 @@ struct APIConfiguration: Codable, Equatable, Sendable {
      * let query = try keyQuery()
      */
     private func keyQuery() throws -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.aodjo.Yobo.api",
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keychainService,
          kSecAttrAccount as String: try endpoint().absoluteString]
     }
 }
@@ -152,6 +160,8 @@ struct ChatAPIClient: AIResponding {
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         if let token = try configuration.key() {
             request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        } else if configuration.provider == .openRouter {
+            throw AgentError("설정 → Agent → OpenRouter에서 API 키를 저장해 주세요.")
         } else if url.host == "api.openai.com" {
             throw AgentError("설정 → Agent에서 API 키를 저장해 주세요.")
         }
@@ -165,6 +175,14 @@ struct ChatAPIClient: AIResponding {
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if configuration.provider == .openRouter {
+            switch code {
+            case 401: throw AgentError("OpenRouter API 키를 확인해 주세요.")
+            case 402: throw AgentError("OpenRouter 크레딧이 부족해요. 모델이나 잔액을 확인해 주세요.")
+            case 429: throw AgentError("OpenRouter 요청 한도에 도달했어요. 잠시 후 다시 시도해 주세요.")
+            default: break
+            }
+        }
         guard (200...299).contains(code) else {
             throw AgentError("API 요청 실패 (HTTP \(code)) · 주소, 모델, 키를 확인해 주세요.")
         }
@@ -178,7 +196,7 @@ struct ChatAPIClient: AIResponding {
             let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
             if data == "[DONE]" { finished = true; break }
             guard let event = try JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String: Any],
-                  let choices = event["choices"] as? [[String: Any]] else { throw AgentError("API 응답 형식을 확인해 주세요.") }
+                  event["error"] == nil, let choices = event["choices"] as? [[String: Any]] else { throw AgentError("API 응답 형식을 확인해 주세요.") }
             guard let choice = choices.first else { continue }
             if let delta = choice["delta"] as? [String: Any], let text = delta["content"] as? String {
                 answer += text
@@ -187,6 +205,7 @@ struct ChatAPIClient: AIResponding {
                     lastUpdate = Date()
                 }
             }
+            if choice["finish_reason"] as? String == "error" { throw AgentError("모델이 응답을 끝내지 못했어요. 다시 시도해 주세요.") }
             if choice["finish_reason"] is String { finished = true; break }
         }
         guard finished else { throw AgentError("API 스트리밍 응답이 완료되지 않았어요.") }

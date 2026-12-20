@@ -190,6 +190,14 @@ final class YoboModel: ObservableObject {
     @Published var agent: AgentProvider {
         didSet { defaults.set(agent.rawValue, forKey: "agentProvider") }
     }
+    @Published var openRouterModel: String {
+        didSet { defaults.set(openRouterModel, forKey: "openRouterModel") }
+    }
+    var openRouterConfiguration: APIConfiguration {
+        var configuration = APIConfiguration.openRouter
+        configuration.model = openRouterModel
+        return configuration
+    }
     @Published var apiConfiguration: APIConfiguration {
         didSet { defaults.set(try? JSONEncoder().encode(apiConfiguration), forKey: "agentAPI") }
     }
@@ -229,6 +237,7 @@ final class YoboModel: ObservableObject {
                 return self.policy(.mac(bundle, access), for: provider)
             }, yoboHandler: handle)
         case .claude: return YoboToolClient(provider: LocalAgentClient(cli: .claude), handle: handle)
+        case .openRouter: return YoboToolClient(provider: ChatAPIClient(configuration: openRouterConfiguration), handle: handle)
         case .api: return YoboToolClient(provider: ChatAPIClient(configuration: apiConfiguration), handle: handle)
         }
     }
@@ -320,6 +329,7 @@ final class YoboModel: ObservableObject {
         permissions = Self.loadPermissions(from: defaults)
         managedApps = defaults.stringArray(forKey: "managedApps") ?? []
         agent = AgentProvider(rawValue: defaults.string(forKey: "agentProvider") ?? "") ?? .codex
+        openRouterModel = defaults.string(forKey: "openRouterModel") ?? APIConfiguration.openRouter.model
         apiConfiguration = defaults.data(forKey: "agentAPI").flatMap { try? JSONDecoder().decode(APIConfiguration.self, from: $0) } ?? APIConfiguration()
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home
         note = defaults.string(forKey: "quickNote") ?? ""

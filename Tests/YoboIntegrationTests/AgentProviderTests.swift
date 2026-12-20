@@ -3,6 +3,47 @@ import XCTest
 
 final class AgentProviderTests: XCTestCase {
     /**
+     * Checks model persistence and isolation from the generic API profile.
+     *
+     * Even when the endpoints coincide, the two profiles must not share
+     * credentials or app permissions. No real API key is needed for this test.
+     *
+     * @returns {Void} XCTest reports incorrect routing or leaked preferences.
+     * @throws {Error} The official URL or a sample catalog failed to decode.
+     * @example
+     * swift test --filter testOpenRouterProfile
+     */
+    @MainActor func testOpenRouterProfile() throws {
+        let suite = "Yobo.openrouter.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.agent = .openRouter
+        XCTAssertEqual(model.openRouterModel, "openrouter/auto")
+        model.openRouterModel = "openrouter/free"
+        model.apiConfiguration = APIConfiguration(address: APIConfiguration.openRouter.address, model: "custom")
+        model.setPolicy(.deny, for: .note, provider: model.permissionProvider)
+        let restored = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+        defer { restored.shutdown() }
+        XCTAssertEqual(restored.agent, .openRouter)
+        XCTAssertEqual(restored.openRouterConfiguration.model, "openrouter/free")
+        XCTAssertEqual(try restored.openRouterConfiguration.endpoint().absoluteString, "https://openrouter.ai/api/v1/chat/completions")
+        XCTAssertNotEqual(restored.openRouterConfiguration.keychainService, restored.apiConfiguration.keychainService)
+        XCTAssertEqual(restored.policy(.note, for: restored.permissionProvider), .deny)
+        restored.agent = .api
+        XCTAssertEqual(restored.apiConfiguration.model, "custom")
+        XCTAssertEqual(restored.policy(.note, for: restored.permissionProvider), .allow)
+        var invalid = APIConfiguration.openRouter
+        invalid.address = "https://example.com"
+        XCTAssertThrowsError(try invalid.endpoint())
+        let data = Data(#"{"data":[{"id":"example/a","name":"Test model"},{"id":"openrouter/auto","name":"Auto"}]}"#.utf8)
+        let catalog = try JSONDecoder().decode(OpenRouterCatalog.self, from: data)
+        XCTAssertEqual(catalog.matches("").first?.id, "openrouter/auto")
+        XCTAssertEqual(catalog.matches("TEST").first?.id, "example/a")
+        XCTAssertEqual(catalog.matches("OPENROUTER/").count, 1)
+    }
+
+    /**
      * Checks the default, persisted choice and invalid API configuration.
      *
      * Selecting an incomplete API must fail locally without contacting a

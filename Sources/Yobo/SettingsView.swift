@@ -149,7 +149,7 @@ struct SettingsView: View {
                     SettingsSegments(selection: $model.agent, title: "기본 Agent", options: AgentProvider.allCases) {
                         $0.rawValue
                     }
-                    .frame(width: 248)
+                    .frame(width: 364)
                 }
                 .padding(16)
             }
@@ -162,9 +162,11 @@ struct SettingsView: View {
             case .claude:
                 Text("Claude Code CLI · 터미널에서 claude auth login으로 로그인")
                     .font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
-            case .api:
-                sectionTitle("OpenAI 호환 API · Chat Completions")
-                settingsGroup { APISettings(model: model).padding(16) }
+            case .openRouter, .api:
+                sectionTitle(model.agent == .openRouter ? "OpenRouter" : "OpenAI 호환 API · Chat Completions")
+                settingsGroup {
+                    APISettings(model: model, openRouter: model.agent == .openRouter).id(model.agent).padding(16)
+                }
             }
         }
     }
@@ -413,6 +415,9 @@ private struct SettingsSegments<Option: Hashable>: View {
 
 private struct APISettings: View {
     @ObservedObject var model: YoboModel
+    let openRouter: Bool
+    @State private var browsing = false
+    private var saved: APIConfiguration { openRouter ? model.openRouterConfiguration : model.apiConfiguration }
     @State private var draft = APIConfiguration()
     @State private var token = ""
     @State private var status = ""
@@ -421,22 +426,38 @@ private struct APISettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
-                GridRow {
-                    Text("기본 URL")
-                    TextField("https://api.openai.com/v1", text: $draft.address)
+                if !openRouter {
+                    GridRow {
+                        Text("기본 URL")
+                        TextField("https://api.openai.com/v1", text: $draft.address)
+                    }
                 }
                 GridRow {
                     Text("모델")
-                    TextField("모델 ID", text: $draft.model)
+                    HStack(spacing: 6) {
+                        TextField("모델 ID", text: $draft.model)
+                        if openRouter {
+                            Button("모델 선택") { browsing = true }
+                                .controlSize(.small)
+                                .popover(isPresented: $browsing) {
+                                    OpenRouterPicker(selection: $draft.model)
+                                }
+                        }
+                    }
                 }
                 GridRow {
                     Text("API 키")
-                    SecureField(hasKey ? "키체인에 저장됨" : "인증이 필요하면 입력", text: $token)
+                    SecureField(hasKey ? "키체인에 저장됨" : (openRouter ? "OpenRouter API 키" : "인증이 필요하면 입력"), text: $token)
                 }
             }
             .textFieldStyle(.roundedBorder)
             HStack {
-                Text(status).font(.system(size: 11)).foregroundStyle(.secondary)
+                if openRouter && status.isEmpty {
+                    Link("API 키 발급", destination: URL(string: "https://openrouter.ai/settings/keys")!)
+                        .font(.system(size: 11))
+                } else {
+                    Text(status).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
                 Spacer()
                 if hasKey {
                     Button("키 삭제", role: .destructive) {
@@ -453,8 +474,11 @@ private struct APISettings: View {
                         draft.address = draft.address.trimmingCharacters(in: .whitespacesAndNewlines)
                         draft.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !draft.model.isEmpty else { throw AgentError("모델 ID를 입력해 주세요.") }
-                        try draft.saveKey(token.trimmingCharacters(in: .whitespacesAndNewlines))
-                        model.apiConfiguration = draft
+                        let key = token.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !openRouter || hasKey || !key.isEmpty else { throw AgentError("OpenRouter API 키를 입력해 주세요.") }
+                        try draft.saveKey(key)
+                        if openRouter { model.openRouterModel = draft.model }
+                        else { model.apiConfiguration = draft }
                         token = ""
                         hasKey = try draft.key() != nil
                         status = "저장됨"
@@ -464,13 +488,13 @@ private struct APISettings: View {
             }
         }
         .onAppear {
-            draft = model.apiConfiguration
+            draft = saved
             hasKey = (try? draft.key()) != nil
         }
         .onChange(of: draft.address) { _, _ in
             token = ""
             status = ""
-            hasKey = draft.address == model.apiConfiguration.address && (try? draft.key()) != nil
+            hasKey = draft.address == saved.address && (try? draft.key()) != nil
         }
         .onChange(of: draft.model) { _, _ in status = "" }
         .onChange(of: token) { _, value in if !value.isEmpty { status = "" } }

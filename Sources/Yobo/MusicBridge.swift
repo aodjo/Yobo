@@ -72,6 +72,53 @@ actor MusicBridge: MusicProviding {
     }
 
     /**
+     * Issues a Spotify-only command without activating the desktop player.
+     *
+     * Playback targets must be base62 identifiers. No search terms, arbitrary
+     * URIs or model-generated scripts are passed to AppleScript.
+     *
+     * @async
+     * @param {SpotifyRequest.Action} action - Validated transport command.
+     * @param {String?} trackID - Resolved Spotify ID for play or another.
+     * @returns {Void} The caller verifies the actual playback state.
+     * @throws {Error} The request was cancelled, invalid or not authorized.
+     * @example
+     * try await bridge.controlSpotify(.resume, trackID: nil)
+     */
+    func controlSpotify(_ action: SpotifyRequest.Action, trackID: String?) async throws {
+        try Task.checkCancellation()
+        let command = try Self.spotifyScript(action, trackID: trackID)
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: MusicPlayer.spotify.bundleID).isEmpty,
+              let script = NSAppleScript(source: command) else { throw MusicBridgeError.unavailable }
+        _ = try execute(script)
+    }
+
+    /**
+     * Produces fixed transport commands and validates the only interpolated ID.
+     *
+     * @param {SpotifyRequest.Action} action - The requested operation.
+     * @param {String?} trackID - A 22-character track identifier.
+     * @returns {String} A timeout-bounded AppleScript.
+     * @throws {MusicBridgeError} The action or identifier is invalid.
+     * @example
+     * let script = try MusicBridge.spotifyScript(.pause, trackID: nil)
+     */
+    static func spotifyScript(_ action: SpotifyRequest.Action, trackID: String?) throws -> String {
+        let command: String
+        switch action {
+        case .play, .another:
+            guard let trackID, trackID.wholeMatch(of: #/[A-Za-z0-9]{22}/#) != nil else { throw MusicBridgeError.unavailable }
+            command = "play track \"spotify:track:\(trackID)\""
+        case .resume: command = "play"
+        case .pause: command = "pause"
+        case .next: command = "next track"
+        case .previous: command = "previous track"
+        case .status: throw MusicBridgeError.unavailable
+        }
+        return "with timeout of 3 seconds\n tell application id \"\(MusicPlayer.spotify.bundleID)\" to \(command)\nend timeout"
+    }
+
+    /**
      * Downloads Spotify art or reads Music's embedded cover for the observed track.
      *
      * Metadata is checked before and after embedded-art extraction so a track

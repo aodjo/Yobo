@@ -128,7 +128,10 @@ final class YoboModel: ObservableObject {
     @Published var aiQuestion = ""
     @Published var aiAnswer = ""
     @Published var aiError: String?
-    @Published var isAskingAI = false
+    @Published private(set) var aiActivity: String?
+    @Published var isAskingAI = false {
+        didSet { if !isAskingAI { aiActivity = nil } }
+    }
     @Published var aiAnswerPresented = false {
         didSet {
             acknowledgeVisibleAIAnswer()
@@ -544,6 +547,7 @@ final class YoboModel: ObservableObject {
         aiAnswer = ""
         hasUnreadAIAnswer = false
         aiError = nil
+        aiActivity = "Codex 연결 중"
         isAskingAI = true
         aiDraft = ""
         composing = false
@@ -555,7 +559,13 @@ final class YoboModel: ObservableObject {
                     Task { @MainActor [weak self] in
                         guard let self, self.aiRequestID == requestID, self.isAskingAI,
                               partial.count >= self.aiAnswer.count else { return }
+                        self.aiActivity = nil
                         self.aiAnswer = partial
+                    }
+                }, onActivity: { [weak self] label in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.aiRequestID == requestID, self.isAskingAI else { return }
+                        self.aiActivity = label
                     }
                 })
                 guard let self, self.aiRequestID == requestID, !Task.isCancelled else { return }

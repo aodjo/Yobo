@@ -53,11 +53,13 @@ final class AIConversationTests: XCTestCase {
         model.expanded = true
         model.aiDraft = "첫 질문"
         model.submitAIQuestion()
+        XCTAssertEqual(model.aiActivity, "Codex 연결 중")
         for _ in 0..<100 {
             if !model.aiAnswer.isEmpty { break }
             try await Task.sleep(for: .milliseconds(5))
         }
         XCTAssertEqual(model.aiAnswer, "생성 중")
+        XCTAssertNil(model.aiActivity)
         XCTAssertTrue(model.isAskingAI)
         XCTAssertTrue(model.aiConversations.isEmpty)
         model.aiDraft = "다음 초안"
@@ -65,6 +67,7 @@ final class AIConversationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(180))
         XCTAssertEqual(model.aiDraft, "다음 초안")
         XCTAssertEqual(model.aiAnswer, "생성 중")
+        XCTAssertNil(model.aiActivity)
         XCTAssertTrue(model.aiConversations.isEmpty)
         XCTAssertFalse(model.hasUnreadAIAnswer)
         XCTAssertFalse(model.isAskingAI)
@@ -210,17 +213,19 @@ private actor HistoryAIClient: AIResponding {
      *
      * @async
      * @param {AIMessage[]} conversation - The exact context to record.
+     * @param {Function} onActivity - Receives transient operation labels separately from answer text.
      * @param {Function} onUpdate - The model's streaming snapshot receiver.
      * @returns {String} The completed or intentionally stale reply.
      * @throws {Error} No fixture errors are thrown.
      * @example
      * let reply = try await client.answer(to: messages, onUpdate: { print($0) })
      */
-    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void) async throws -> String {
+    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void,
+                onActivity: @escaping @Sendable (String) -> Void = { _ in }) async throws -> String {
         requests.append(conversation)
         onUpdate("생성 중")
         do { try await Task.sleep(for: .milliseconds(120)) }
-        catch { onUpdate("취소 후 늦은 답변"); return "취소 후 늦은 답변" }
+        catch { onActivity("늦은 상태"); onUpdate("취소 후 늦은 답변"); return "취소 후 늦은 답변" }
         return "완료: " + (conversation.last?.content ?? "")
     }
 }

@@ -24,13 +24,15 @@ protocol AIResponding: Sendable {
      *
      * @async
      * @param {AIMessage[]} conversation - The completed context and latest question.
+     * @param {Function} onActivity - Receives transient operation labels separately from answer text.
      * @param {Function} onUpdate - Receives growing assistant text in order.
      * @returns {String} The final assistant reply.
      * @throws {Error} Generation failed or was cancelled.
      * @example
      * let reply = try await client.answer(to: messages, onUpdate: { print($0) })
      */
-    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void) async throws -> String
+    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void,
+                onActivity: @escaping @Sendable (String) -> Void) async throws -> String
 }
 
 extension AIResponding {
@@ -42,13 +44,15 @@ extension AIResponding {
      *
      * @async
      * @param {AIMessage[]} conversation - The recent conversation to answer.
+     * @param {Function} onActivity - Receives transient operation labels separately from answer text.
      * @param {Function} onUpdate - Receives the successful completed answer.
      * @returns {String} The provider's completed answer.
      * @throws {Error} The underlying provider failed or was cancelled.
      * @example
      * let reply = try await client.answer(to: messages, onUpdate: { print($0) })
      */
-    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void) async throws -> String {
+    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void,
+                onActivity: @escaping @Sendable (String) -> Void = { _ in }) async throws -> String {
         let reply = try await answer(to: conversation)
         try Task.checkCancellation()
         onUpdate(reply)
@@ -112,20 +116,22 @@ struct CodexClient: AIResponding {
      *
      * @async
      * @param {AIMessage[]} conversation - The completed context and latest question.
+     * @param {Function} onActivity - Receives transient operation labels separately from answer text.
      * @param {Function} onUpdate - Receives growing assistant text on the transport queue.
      * @returns {String} The final assistant answer after a successful completed turn.
      * @throws {Error} Launch, protocol, authentication, timeout, or cancellation failed.
      * @example
      * let reply = try await client.answer(to: messages, onUpdate: { print($0) })
      */
-    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void) async throws -> String {
+    func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void,
+                onActivity: @escaping @Sendable (String) -> Void = { _ in }) async throws -> String {
         let executable = try executableURL ?? Self.findExecutable()
         let invocation = CodexStreamInvocation()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try invocation.run(executable: executable, conversation: conversation, onUpdate: onUpdate) })
+                    continuation.resume(with: Result { try invocation.run(executable: executable, conversation: conversation, onUpdate: onUpdate, onActivity: onActivity) })
                 }
             }
         } onCancel: {

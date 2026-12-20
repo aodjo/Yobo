@@ -64,8 +64,12 @@ final class CodexStreamTests: XCTestCase {
         let directory = try makeFixture()
         defer { try? FileManager.default.removeItem(at: directory) }
         let updates = LockedAIUpdates()
+        let activities = LockedAIUpdates()
         let reply = try await CodexClient(executableURL: directory.appendingPathComponent("codex"))
-            .answer(to: [AIMessage(role: "user", content: "normal")], onUpdate: { updates.append($0) })
+            .answer(to: [AIMessage(role: "user", content: "normal")], onUpdate: { updates.append($0) },
+                    onActivity: { activities.append($0) })
+        XCTAssertEqual(activities.values, ["요청 확인 중", "웹 검색 중 · 서울 날씨", "검색 결과 확인 중 · example.org",
+                                           "창 내용 확인 중", "작업 상태 확인 중"])
         XCTAssertEqual(reply, "안녕하세요.")
         XCTAssertEqual(updates.values.first, "안녕")
         XCTAssertEqual(updates.values.last, reply)
@@ -154,6 +158,10 @@ final class CodexStreamTests: XCTestCase {
             elif identifier == 2:
                 question = json.loads(message['params']['input'][0]['text'])[-1]['content']
                 prefix = {'threadId': 'fixture-thread', 'turnId': 'fixture-turn'}
+                search = {'id': 'search', 'type': 'webSearch', 'query': '서울 날씨'}
+                print(json.dumps({'method': 'item/started', 'params': dict(prefix, item=search)}), flush=True)
+                search['action'] = {'type': 'openPage', 'url': 'https://example.org/path?private=1'}
+                print(json.dumps({'method': 'item/completed', 'params': dict(prefix, item=search)}), flush=True)
                 event = {'method': 'item/agentMessage/delta', 'params': dict(prefix, itemId='answer', delta='안녕')}
                 data = (json.dumps(event, ensure_ascii=False) + '\n').encode()
                 cut = data.index('안'.encode()) + 1

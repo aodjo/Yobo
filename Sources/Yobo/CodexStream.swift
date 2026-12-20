@@ -19,13 +19,15 @@ final class CodexStreamInvocation: @unchecked Sendable {
      *
      * @param {URL} executable - The installed Codex launcher.
      * @param {AIMessage[]} conversation - Completed turns followed by the new question.
+     * @param {Function} onActivity - Receives transient operation labels separately from answer text.
      * @param {Function} onUpdate - Receives accumulated answer text during generation.
      * @returns {String} The completed assistant answer.
      * @throws {Error} Transport, protocol, timeout, login, or cancellation failed.
      * @example
      * let reply = try invocation.run(executable: cli, conversation: messages, onUpdate: { print($0) })
      */
-    func run(executable: URL, conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void) throws -> String {
+    func run(executable: URL, conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void,
+                onActivity: @escaping @Sendable (String) -> Void = { _ in }) throws -> String {
         let manager = FileManager.default
         let directory = manager.temporaryDirectory.appendingPathComponent("Yobo-AI-\(UUID().uuidString)", isDirectory: true)
         try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -92,7 +94,10 @@ final class CodexStreamInvocation: @unchecked Sendable {
                 if method != nil, let identifier = event["id"] {
                     if method == "item/tool/call", let threadID, params["threadId"] as? String == threadID,
                        params["tool"] as? String == "yobo_computer", let arguments = params["arguments"] as? [String: Any] {
+                        let labels = ["open": "앱 실행 중", "inspect": "창 내용 확인 중", "press": "버튼 누르는 중", "replace": "텍스트 입력 중"]
+                        onActivity(labels[arguments["action"] as? String ?? ""] ?? "Mac 작업 중")
                         let response = try computer.call(arguments, check: checkCancellation)
+                        onActivity(response["success"] as? Bool == true ? "작업 결과 확인 중" : "작업 상태 확인 중")
                         try send(["id": identifier, "result": response], to: input.fileHandleForWriting)
                     } else {
                         try send(["id": identifier, "error": ["code": -32601, "message": "Unsupported tool."]], to: input.fileHandleForWriting)
@@ -108,9 +113,20 @@ final class CodexStreamInvocation: @unchecked Sendable {
                 } else if event["id"] as? Int == 1, threadID == nil {
                     guard let thread = result["thread"] as? [String: Any], let identifier = thread["id"] as? String else { throw CodexClientError.failed }
                     threadID = identifier
+                    onActivity("요청 확인 중")
                     let encoded = try JSONEncoder().encode(conversation)
                     try send(["id": 2, "method": "turn/start", "params": ["threadId": identifier, "input": [["type": "text", "text": String(decoding: encoded, as: UTF8.self)]]]], to: input.fileHandleForWriting)
                 } else if params["threadId"] as? String == threadID, threadID != nil {
+                    if let item = params["item"] as? [String: Any], item["type"] as? String == "webSearch",
+                       method == "item/started" || method == "item/completed" {
+                        let action = item["action"] as? [String: Any]
+                        let query = action?["query"] as? String ?? (action?["queries"] as? [String])?.first ?? item["query"] as? String
+                        let host = (action?["url"] as? String).flatMap { URL(string: $0)?.host }
+                        let detail = (host ?? query ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let label = method == "item/completed" ? "검색 결과 확인 중" : (host == nil ? "웹 검색 중" : "페이지 확인 중")
+                        onActivity(detail.isEmpty ? label : "\(label) · \(detail.prefix(100))")
+                        continue
+                    }
                     if method == "item/agentMessage/delta", let identifier = params["itemId"] as? String, let delta = params["delta"] as? String {
                         if messages[identifier] == nil { itemOrder.append(identifier) }
                         messages[identifier, default: ""] += delta
@@ -128,7 +144,8 @@ final class CodexStreamInvocation: @unchecked Sendable {
                     } else if method == "error", params["willRetry"] as? Bool != true {
                         throw mappedError(params["error"] as? [String: Any] ?? [:])
                     }
-                    if method == "item/agentMessage/delta" || method == "item/completed", Date().timeIntervalSince(lastUpdate) >= Self.updateInterval {
+                    let completedMessage = method == "item/completed" && (params["item"] as? [String: Any])?["type"] as? String == "agentMessage"
+                    if completedMessage || (method == "item/agentMessage/delta" && Date().timeIntervalSince(lastUpdate) >= Self.updateInterval) {
                         let answer = itemOrder.compactMap { messages[$0] }.joined(separator: "\n\n")
                         if !answer.isEmpty { onUpdate(answer); lastUpdate = Date() }
                     }

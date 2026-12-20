@@ -14,7 +14,7 @@ struct AIConversationToolbar: View {
             }
             Spacer()
             if model.isAskingAI {
-                ProgressView().controlSize(.mini).padding(.trailing, 6)
+                if model.aiActivity == nil { ProgressView().controlSize(.mini).padding(.trailing, 6) }
                 Button { model.cancelAIQuestion() } label: {
                     Image(systemName: "stop.fill").font(.system(size: 10)).frame(width: 26, height: 26)
                 }
@@ -117,6 +117,18 @@ struct AIConversationTranscript: View {
                             AIMessageText(message: AIMessage(role: "assistant", content: model.aiAnswer))
                                 .accessibilityIdentifier("ai.answer")
                         }
+                        if let activity = model.aiActivity {
+                            HStack(spacing: 7) {
+                                ProgressView().controlSize(.mini).tint(Palette.accent)
+                                Text(verbatim: activity)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.68))
+                                    .lineLimit(1)
+                                    .contentTransition(.opacity)
+                            }
+                            .animation(model.reduceMotion ? nil : .easeOut(duration: 0.16), value: activity)
+                            .accessibilityIdentifier("ai.activity")
+                        }
                         if let error = model.aiError {
                             Text(error).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                             Button("다시 시도") { model.submitAIQuestion() }
@@ -142,6 +154,9 @@ struct AIConversationTranscript: View {
             .coordinateSpace(name: "ai.transcript")
             .onPreferenceChange(AITranscriptBottom.self) { bottom in following = bottom <= model.aiTranscriptHeight + 26 }
             .onAppear { proxy.scrollTo("ai.bottom", anchor: .bottom) }
+            .onChange(of: model.aiActivity) { _, activity in
+                if following && activity != nil { proxy.scrollTo("ai.bottom", anchor: .bottom) }
+            }
             .onChange(of: model.aiAnswer) { _, _ in
                 if following { proxy.scrollTo("ai.bottom", anchor: .bottom) }
             }

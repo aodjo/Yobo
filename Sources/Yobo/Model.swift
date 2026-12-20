@@ -375,8 +375,7 @@ final class YoboModel: ObservableObject {
     /**
      * Returns to the eyes-only home without discarding the AI draft.
      *
-     * Further native typing resumes the retained draft. Completed empty edits
-     * return here after the native input method finishes its marked text.
+     * Further native typing resumes the retained draft after explicit dismissal.
      *
      * @returns {Void} No value; no message is sent or note content changed.
      * @example
@@ -391,7 +390,7 @@ final class YoboModel: ObservableObject {
     }
 
     /**
-     * Restores the eyes-only home after a completed native edit empties the draft.
+     * Returns to idle Home on a separate Backspace press in an empty composer.
      *
      * Only the active text composer is dismissed. Clearing the draft while sending
      * a question must not hide its pending or completed answer.
@@ -401,8 +400,7 @@ final class YoboModel: ObservableObject {
      * model.finishEmptyDraft()
      */
     func finishEmptyDraft() {
-        guard selected == .home, composing,
-              aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard selected == .home, composing, aiDraft.isEmpty else { return }
         endComposing()
     }
 

@@ -32,7 +32,7 @@ struct AIComposerEditor: NSViewRepresentable {
     var onBegin: () -> Void
     var onDismiss: () -> Void
     var onSubmit: () -> Void = {}
-    var onEmpty: () -> Void = {}
+    var onEmptyBackspace: () -> Void = {}
 
     /**
      * Creates the delegate that synchronizes the AI draft with local storage.
@@ -41,7 +41,7 @@ struct AIComposerEditor: NSViewRepresentable {
      * @example
      * AIComposerEditor(text: $draft, presented: true, wantsFocus: true, onBegin: {}, onDismiss: {})
      */
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text, onEmpty: onEmpty) }
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
     /**
      * Creates a native multiline input receiver that remains mounted between utilities.
@@ -83,6 +83,7 @@ struct AIComposerEditor: NSViewRepresentable {
         editor.onBegin = onBegin
         editor.onDismiss = onDismiss
         editor.onSubmit = onSubmit
+        editor.onEmptyBackspace = onEmptyBackspace
         editor.textColor = presented ? NSColor.white.withAlphaComponent(0.9) : .clear
         editor.insertionPointColor = presented ? .white : .clear
         editor.wantsFocus = wantsFocus
@@ -104,13 +105,12 @@ struct AIComposerEditor: NSViewRepresentable {
      */
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.text = $text
-        context.coordinator.onEmpty = onEmpty
-        if !presented { context.coordinator.emptyDraftTask?.cancel() }
         scroll.alphaValue = presented ? 1 : 0
         guard let editor = scroll.documentView as? AIComposerTextView else { return }
         editor.onBegin = onBegin
         editor.onDismiss = onDismiss
         editor.onSubmit = onSubmit
+        editor.onEmptyBackspace = onEmptyBackspace
         editor.textColor = presented ? NSColor.white.withAlphaComponent(0.9) : .clear
         editor.insertionPointColor = presented ? .white : .clear
         editor.wantsFocus = wantsFocus
@@ -124,28 +124,19 @@ struct AIComposerEditor: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>
         var updatingBinding = false
-        var onEmpty: () -> Void
-        var emptyDraftTask: Task<Void, Never>?
-        private static let emptyDraftDelay = Duration.milliseconds(1500) /** Keeps the editor available during a brief pause between edits. */
-
         /**
          * Retains the AI draft binding independently of the note editor.
          *
          * @param {Binding<String>} text - The locally persisted AI draft.
-         * @param {() -> Void} onEmpty - The callback for a completed empty native edit.
          * @example
-         * let coordinator = Coordinator(text: $draft, onEmpty: {})
+         * let coordinator = Coordinator(text: $draft)
          */
-        init(text: Binding<String>, onEmpty: @escaping () -> Void) {
+        init(text: Binding<String>) {
             self.text = text
-            self.onEmpty = onEmpty
         }
 
         /**
          * Saves native edits while leaving marked-text ownership with the input method.
-         *
-         * Each edit cancels the previous delay. Only a committed blank that stays
-         * empty through the grace period can dismiss the native editor.
          *
          * @param {Notification} notification - The native text-change notification.
          * @returns {Void} No value; the binding persists the current draft.
@@ -157,14 +148,6 @@ struct AIComposerEditor: NSViewRepresentable {
             updatingBinding = true
             defer { updatingBinding = false }
             text.wrappedValue = editor.string
-            emptyDraftTask?.cancel()
-            guard editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            emptyDraftTask = Task { @MainActor [weak self, weak editor] in
-                do { try await Task.sleep(for: Self.emptyDraftDelay) } catch { return }
-                guard let editor, !editor.hasMarkedText(),
-                      editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                self?.onEmpty()
-            }
         }
     }
 }
@@ -188,6 +171,7 @@ final class AIComposerTextView: NSTextView {
     var onBegin: () -> Void = {}
     var onDismiss: () -> Void = {}
     var onSubmit: () -> Void = {}
+    var onEmptyBackspace: () -> Void = {}
     var wantsFocus = false {
         didSet {
             if wantsFocus && !oldValue { requestFocus() }
@@ -249,7 +233,10 @@ final class AIComposerTextView: NSTextView {
     }
 
     /**
-     * Keeps Return used to confirm an input-method candidate separate from submission.
+     * Handles an extra Backspace on an empty draft and protects input-method confirmation.
+     *
+     * Check before native deletion so removing the last character keeps the editor
+     * open. Holding Backspace cannot dismiss it through automatic key repeats.
      *
      * Input methods may commit marked text before dispatching insertNewline. The
      * original event's composition state prevents that same Return from sending.
@@ -260,6 +247,11 @@ final class AIComposerTextView: NSTextView {
      * editor.keyDown(with: event)
      */
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 51, string.isEmpty, !hasMarkedText(),
+           event.modifierFlags.intersection([.command, .control, .option, .shift, .function]).isEmpty {
+            if !event.isARepeat { onEmptyBackspace() }
+            return
+        }
         activeKeyModifiers = event.modifierFlags
         confirmingMarkedText = (event.keyCode == 36 || event.keyCode == 76) && hasMarkedText()
         defer { confirmingMarkedText = false; activeKeyModifiers = [] }
@@ -333,21 +325,6 @@ final class AIComposerTextView: NSTextView {
         let value = (string as? String) ?? (string as? NSAttributedString)?.string ?? ""
         if !value.isEmpty { onBegin() }
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
-    }
-
-    /**
-     * Rechecks an empty draft after the input method finishes its marked text.
-     *
-     * Removing the final composed character may finish without another ordinary
-     * edit notification. The native delegate must still update the empty state.
-     *
-     * @returns {Void} No value; nonempty compositions keep their normal behavior.
-     * @example
-     * editor.unmarkText()
-     */
-    override func unmarkText() {
-        super.unmarkText()
-        if string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { didChangeText() }
     }
 
     /**

@@ -149,7 +149,7 @@ struct IslandView: View {
                                  if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.submitAIQuestion() }
                                  else if !model.isAskingAI && !model.aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { model.beginComposing() }
                              },
-                             onEmpty: model.finishEmptyDraft)
+                             onEmptyBackspace: model.finishEmptyDraft)
                 .frame(height: model.aiEditorHeight)
                 .padding(.horizontal, model.aiThreadVisible ? 35 : 27)
                 .padding(.top, model.aiEditorTop)

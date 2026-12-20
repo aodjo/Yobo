@@ -82,7 +82,7 @@ final class AIComposerTests: XCTestCase {
     }
 
     /**
-     * Verifies that clearing the native editor restores Home and undo resumes editing.
+     * Verifies that only a fresh Backspace dismisses an empty editor after deletion.
      *
      * The editor must remain mounted after becoming invisible so the next key and
      * the native undo history keep working after returning to the eyes.
@@ -90,9 +90,9 @@ final class AIComposerTests: XCTestCase {
      * @returns {Void} No value; XCTest reports stale modes or lost restored text.
      * @throws {Error} The production editor cannot be found.
      * @example
-     * swift test --filter testClearingDraftRestoresEyesAndUndoResumesTyping
+     * swift test --filter testExtraBackspaceDismissesDraftAndUndoResumesTyping
      */
-    @MainActor func testClearingDraftRestoresEyesAndUndoResumesTyping() throws {
+    @MainActor func testExtraBackspaceDismissesDraftAndUndoResumesTyping() throws {
         let suite = "dev.aodjo.Yobo.composer-tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
@@ -103,11 +103,15 @@ final class AIComposerTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         editor.breakUndoCoalescing()
         editor.selectAll(nil)
-        editor.deleteBackward(nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(1.0))
-        XCTAssertTrue(model.composing)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        XCTAssertEqual(model.aiDraft, "")
+        for repeatKey in [false, true, false] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{7f}",
+                charactersIgnoringModifiers: "\u{7f}", isARepeat: repeatKey, keyCode: 51))
+            XCTAssertTrue(model.composing)
+            editor.keyDown(with: event)
+            XCTAssertEqual(model.aiDraft, "")
+            if repeatKey { RunLoop.main.run(until: Date().addingTimeInterval(1.7)) }
+        }
         XCTAssertFalse(model.composing)
         XCTAssertFalse(model.aiAnswerPresented)
         XCTAssertTrue(findEditor(in: window.contentView!) === editor)
@@ -120,7 +124,6 @@ final class AIComposerTests: XCTestCase {
         XCTAssertEqual(model.aiDraft, "")
         XCTAssertTrue(model.composing)
         editor.insertText("다시", replacementRange: NSRange(location: NSNotFound, length: 0))
-        RunLoop.main.run(until: Date().addingTimeInterval(1.6))
         XCTAssertEqual(model.aiDraft, "다시")
         XCTAssertTrue(model.composing)
     }
@@ -128,8 +131,7 @@ final class AIComposerTests: XCTestCase {
     /**
      * Verifies that provisional blank text remains editable until composition ends.
      *
-     * A whitespace-only committed draft returns to the eyes, including after an
-     * input method unmarks text without producing another ordinary edit event.
+     * Unmarking a blank draft keeps the editor open until explicit dismissal.
      *
      * @returns {Void} No value; XCTest reports premature dismissal or a stuck blank editor.
      * @throws {Error} The production editor cannot be found.
@@ -152,7 +154,10 @@ final class AIComposerTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertFalse(editor.hasMarkedText())
         XCTAssertTrue(model.composing)
-        RunLoop.main.run(until: Date().addingTimeInterval(1.6))
+        editor.selectAll(nil)
+        editor.deleteBackward(nil)
+        XCTAssertTrue(model.composing)
+        editor.cancelOperation(nil)
         XCTAssertFalse(model.composing)
     }
 

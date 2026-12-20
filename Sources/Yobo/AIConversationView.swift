@@ -43,8 +43,6 @@ struct AIConversationToolbar: View {
 
 struct AIConversationHistory: View {
     @ObservedObject var model: YoboModel
-    @State private var expandedSession: UUID?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -54,41 +52,8 @@ struct AIConversationHistory: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 4) {
-                        ForEach(AIConversation.sessions(model.aiConversations), id: \.first?.id) { session in
-                            if let newest = session.first {
-                                let expanded = expandedSession == newest.id
-                                VStack(spacing: 0) {
-                                    HStack(spacing: 0) {
-                                        historyRow(newest)
-                                        if session.count > 1 {
-                                            Button {
-                                                withAnimation(reduceMotion || model.reduceMotion ? nil : .smooth(duration: 0.22)) {
-                                                    expandedSession = expanded ? nil : newest.id
-                                                }
-                                            } label: {
-                                                HStack(spacing: 6) {
-                                                    Text("\(session.count)").monospacedDigit()
-                                                    Image(systemName: "chevron.down")
-                                                        .rotationEffect(.degrees(expanded ? 180 : 0))
-                                                }
-                                                .font(.system(size: 11, weight: .medium))
-                                                .foregroundStyle(Palette.accent)
-                                                .padding(.horizontal, 12).frame(minHeight: 40)
-                                                .contentShape(Rectangle())
-                                            }
-                                            .buttonStyle(SoftButtonStyle())
-                                            .accessibilityLabel("대화 \(session.count)개 \(expanded ? "접기" : "펼치기")")
-                                        }
-                                    }
-                                    if expanded {
-                                        ForEach(session.dropFirst()) { entry in
-                                            historyRow(entry).padding(.leading, 14)
-                                        }
-                                    }
-                                }
-                                .background(.white.opacity(session.contains { $0.id == model.activeAIConversationID } ? 0.06 : 0.025),
-                                            in: RoundedRectangle(cornerRadius: 9))
-                            }
+                        ForEach(model.aiConversations) { entry in
+                            historyRow(entry)
                         }
                     }
                 }
@@ -99,10 +64,10 @@ struct AIConversationHistory: View {
     }
 
     /**
-     * Displays a single resumable conversation inside a history group.
+     * Displays one row for each conversation started by the user.
      *
      * The latest reply is flattened for the preview. Opening and deleting use
-     * only this entry's identifier, including when its siblings are collapsed.
+     * only this entry's identifier, regardless of the time between replies.
      *
      * @param {AIConversation} entry - The conversation to preview.
      * @returns {some View} A compact row with a conversation-specific menu.
@@ -125,6 +90,8 @@ struct AIConversationHistory: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(.white.opacity(model.activeAIConversationID == entry.id ? 0.06 : 0.025),
+                        in: RoundedRectangle(cornerRadius: 9))
             .contentShape(Rectangle())
         }
         .buttonStyle(SoftButtonStyle())

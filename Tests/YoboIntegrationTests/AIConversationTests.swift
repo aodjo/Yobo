@@ -4,22 +4,41 @@ import XCTest
 
 final class AIConversationTests: XCTestCase {
     /**
-     * Checks the idle boundary and preservation of individual conversations.
+     * Verifies that only an explicit new chat separates consecutive questions.
      *
-     * Consecutive entries exactly thirty minutes apart stay together even
-     * when the entire session spans longer than thirty minutes.
+     * Dismissing and reopening AI retains the current conversation. Starting
+     * another chat with the same title immediately creates a distinct history row.
      *
-     * @returns {Void} No value. XCTest reports missing or reordered entries.
+     * @async
+     * @returns {Void} No value. XCTest reports split or merged conversations.
+     * @throws {Error} A fixture response fails to complete.
      * @example
-     * swift test --filter testHistorySessionGrouping
+     * swift test --filter testNewChatDefinesHistoryBoundary
      */
-    func testHistorySessionGrouping() {
-        let rows = [0, 1800, 3600, 5401].map { age in
-            AIConversation(id: UUID(), updatedAt: Date(timeIntervalSince1970: Double(10000 - age)),
-                           messages: [AIMessage(role: "user", content: "Same title")])
-        }
-        XCTAssertEqual(AIConversation.sessions([]), [])
-        XCTAssertEqual(AIConversation.sessions(Array(rows.reversed())), [Array(rows.prefix(3)), [rows[3]]])
+    @MainActor func testNewChatDefinesHistoryBoundary() async throws {
+        let suite = "dev.aodjo.Yobo.chat-boundary.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, aiClient: HistoryAIClient(), musicStore: isolatedMusicStore())
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.aiDraft = "첫 질문"
+        model.submitAIQuestion()
+        try await waitForReply(model)
+        let first = try XCTUnwrap(model.activeAIConversationID)
+        model.dismissAI()
+        model.beginComposing()
+        model.aiDraft = "이어지는 질문"
+        model.submitAIQuestion()
+        try await waitForReply(model)
+        XCTAssertEqual(model.aiConversations.map(\.id), [first])
+        XCTAssertEqual(model.aiMessages.count, 4)
+        model.startNewAIConversation()
+        XCTAssertTrue(model.aiMessages.isEmpty)
+        model.aiDraft = "첫 질문"
+        model.submitAIQuestion()
+        try await waitForReply(model)
+        XCTAssertEqual(model.aiConversations.count, 2)
+        XCTAssertNotEqual(model.activeAIConversationID, first)
+        XCTAssertEqual(model.aiConversations.map { $0.messages.count }, [2, 4])
     }
 
     /**

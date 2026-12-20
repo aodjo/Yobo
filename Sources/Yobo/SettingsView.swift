@@ -152,7 +152,7 @@ struct SettingsView: View {
                 .font(.system(size: 11)).foregroundStyle(Palette.secondary)
             switch model.agent {
             case .codex:
-                Text("이 Mac의 Codex 로그인 사용 · 웹 검색 및 Mac 조작 지원")
+                Text("이 Mac의 Codex 로그인 사용")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             case .claude:
                 Text("Claude Code CLI · 터미널에서 claude auth login으로 로그인")

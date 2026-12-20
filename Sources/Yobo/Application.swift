@@ -283,6 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         outsideClick.reset()
         if let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = frontmost }
+        model.contextApp = previousApp
         model.resumeIsland(revealUnread: activate && revealUnread)
         model.hovered = false
         retarget()

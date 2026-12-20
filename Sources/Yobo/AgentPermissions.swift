@@ -19,6 +19,7 @@ enum MacAccess: String, Codable, CaseIterable, Sendable {
 
 enum AgentPermission: Hashable, Codable, Sendable {
     case calendar(CalendarOperation)
+    case utility(MacOperation)
     case webSearch
     case spotifyStatus, spotifyPlayback
     case timer, note, panels
@@ -35,13 +36,14 @@ enum AgentPermission: Hashable, Codable, Sendable {
     func initial(for provider: String) -> PermissionPolicy {
         switch self {
         case .webSearch: return provider == AgentProvider.codex.rawValue ? .allow : .ask
-        case .calendar, .mac: return .ask
+        case .calendar, .mac, .utility: return .ask
         default: return .allow
         }
     }
 
     var label: String {
         switch self {
+        case .utility(let operation): return operation.label
         case .webSearch: return "웹 검색"
         case .calendar(let operation): return operation.label
         case .spotifyStatus: return "재생 상태 조회"

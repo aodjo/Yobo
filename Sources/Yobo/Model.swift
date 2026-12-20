@@ -173,6 +173,7 @@ final class YoboModel: ObservableObject {
     var onToggle: (() -> Void)?
     var onRevealForDrop: (() -> Void)?
     var onResize: (() -> Void)?
+    var contextApp: NSRunningApplication?
     var onOpenAccessSetup: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onSuspendCollapse: ((Bool) -> Void)?
@@ -217,12 +218,13 @@ final class YoboModel: ObservableObject {
         if let injectedClient { return injectedClient }
         let provider = permissionProvider
         let calendarSession = CalendarSession()
+        let originalApp = contextApp
         let webPolicy = policy(.webSearch, for: provider)
         let router = agent == .openRouter ? openRouterConfiguration : nil
         let handle: YoboHandler = { [weak self] action in
             guard let self, self.aiRequestID == requestID, self.isAskingAI, !Task.isCancelled,
                   self.aiToolReceipt == nil || action.isReadOnly else { return nil }
-            let result = try await self.performLocal(action, provider: provider, calendarSession: calendarSession, router: router)
+            let result = try await self.performLocal(action, provider: provider, calendarSession: calendarSession, router: router, originalApp: originalApp)
             guard self.aiRequestID == requestID, self.isAskingAI else { throw CancellationError() }
             if !action.isReadOnly, let result {
                 self.aiToolReceipt = result

@@ -15,7 +15,9 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSCalendarsFullAccessUsageDescription</key><string>요청한 일정의 제목과 시간을 확인하고, 승인한 일정을 추가, 수정 또는 삭제합니다.</string>
-    <key>NSAppleEventsUsageDescription</key><string>실행 중인 음악 앱의 현재 재생 곡과 앨범 커버를 표시하고 재생을 제어합니다.</string>
+    <key>NSRemindersFullAccessUsageDescription</key><string>요청한 미리 알림을 조회하거나 추가하고 완료 처리합니다.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>요청한 다운로드 목록을 조회하고 폴더를 만들거나 파일을 정리합니다.</string>
+    <key>NSAppleEventsUsageDescription</key><string>음악 재생 제어, Finder 선택 항목 및 브라우저 탭 조회에 사용합니다.</string>
     <key>NSHumanReadableCopyright</key><string>Copyright © 2026 aodjo</string>
 </dict>
 </plist>

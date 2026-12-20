@@ -10,6 +10,10 @@ struct PermissionSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(spacing: 8) {
+                ForEach(MacOperation.groups, id: \.title) { section in
+                    group(section.title, id: "utility." + section.title, bundle: nil, symbol: section.icon,
+                          entries: section.operations.map(AgentPermission.utility))
+                }
                 group("Apple 캘린더", id: "calendar", bundle: "com.apple.iCal", symbol: "calendar",
                       entries: CalendarOperation.allCases.map { .calendar($0) })
                 HStack(spacing: 10) {

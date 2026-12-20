@@ -142,27 +142,31 @@ struct MusicLyricsView: View {
     var body: some View {
         ScrollViewReader { proxy in
             let highlighted = lyrics.activeIndex(at: position)
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
-                        Text(line.text)
-                            .font(.system(size: 13, weight: highlighted == index ? .semibold : .regular))
-                            .foregroundStyle(.white.opacity(!lyrics.synchronized || highlighted == index ? 0.94 : 0.3))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .id(line.id)
+            let target = highlighted ?? lyrics.lines.lastIndex { ($0.start ?? .infinity) <= position }
+                ?? lyrics.lines.firstIndex { $0.start != nil }
+            GeometryReader { viewport in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
+                            Text(line.text)
+                                .font(.system(size: 13, weight: highlighted == index ? .semibold : .regular))
+                                .foregroundStyle(.white.opacity(!lyrics.synchronized || highlighted == index ? 0.94 : 0.3))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .id(line.id)
+                        }
                     }
+                    .padding(.vertical, lyrics.synchronized ? viewport.size.height / 2 : 8)
                 }
-                .padding(.vertical, 8)
             }
             .mask {
                 LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
                                        .init(color: .black, location: 0.94), .init(color: .clear, location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
-            .onChange(of: highlighted, initial: true) { _, index in
+            .onChange(of: target, initial: true) { previous, index in
                 guard let index else { return }
-                withAnimation(.easeInOut(duration: reducedMotion ? 0 : 0.35)) {
+                withAnimation(reducedMotion || previous == index ? nil : .easeInOut(duration: 0.35)) {
                     proxy.scrollTo(lyrics.lines[index].id, anchor: .center)
                 }
             }

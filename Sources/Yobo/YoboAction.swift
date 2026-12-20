@@ -46,9 +46,15 @@ enum YoboAction {
      * let action = YoboAction.parse("10분 타이머 맞춰줘")
      */
     static func parse(_ input: String, timerContext: Bool = false) -> YoboAction? {
-        if let match = input.wholeMatch(of: #/(?:메모|노트)\s*[:：]\s*(.+)/#.dotMatchesNewlines()) {
+        if let match = input.wholeMatch(of: #/(?:메모|노트)(?:해\s*(?:줘|주세요))?\s*[:：]\s*(.+)/#.dotMatchesNewlines()) {
             let text = match.1.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? nil : .append(text)
+        }
+        if let match = input.wholeMatch(of: #/(?:요보야[,\s]+)?(.+?)\s+메모(\s*해(?:\s*(?:줘|주세요|둬|둬줘|놔|놔줘|둘래))?|\s*부탁해)?[!.~]*/#.dotMatchesNewlines()) {
+            let body = match.1.trimmingCharacters(in: .whitespacesAndNewlines)
+            let references = ["내", "이전", "최근", "마지막", "기존", "저장된", "저장한", "모든", "전체", "이", "그", "새", "빠른", "퀵", "이거", "그거", "위 내용", "방금 말한 거"]
+            guard !body.isEmpty, !references.contains(body), !body.hasSuffix("하지 마") else { return nil }
+            return .append(body)
         }
         let text = input.lowercased().filter { !$0.isWhitespace }
             .replacingOccurrences(of: #"^(?:요보야?|yobo),?|[?!.~]+$"#, with: "", options: .regularExpression)
@@ -104,8 +110,7 @@ extension YoboModel {
             select(utility)
             return "\(utility.title) 화면을 열었어요."
         case .append(let text):
-            note += (note.isEmpty || note.hasSuffix("\n") ? "" : "\n") + text
-            return "메모에 추가했어요."
+            return appendQuickNote(text) ? "Quick Note에 저장했어요." : "Quick Note 저장을 확인하지 못했어요."
         }
     }
 

@@ -566,6 +566,23 @@ final class YoboModel: ObservableObject {
     }
 
     /**
+     * Appends a chat request to the same note edited by the Quick Note panel.
+     *
+     * Existing lines are preserved. The receipt is based on reading the updated
+     * value from the model's preferences suite, including in isolated tests.
+     *
+     * @param {String} text - The note body without its command suffix.
+     * @returns {Bool} Whether the complete note is available in preferences.
+     * @example
+     * let saved = model.appendQuickNote("Meeting at 4")
+     */
+    func appendQuickNote(_ text: String) -> Bool {
+        let separator = note.isEmpty || note.hasSuffix("\n") ? "" : "\n"
+        note += separator + text
+        return defaults.string(forKey: "quickNote") == note
+    }
+
+    /**
      * Sends a nonempty draft to the selected agent and presents its answer inside the island.
      *
      * Repeated Return presses cannot start duplicate requests. Successful messages

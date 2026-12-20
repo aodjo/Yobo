@@ -3,6 +3,40 @@ import XCTest
 
 final class YoboActionTests: XCTestCase {
     /**
+     * Checks that natural Korean note requests persist outside the transcript.
+     *
+     * Each provider receives the same input through the production composer.
+     * Restoring the model verifies that previous lines survive a restart.
+     *
+     * @async
+     * @returns {Void} XCTest reports missing, changed or duplicated note text.
+     * @throws {Error} Waiting for a chat turn was interrupted.
+     * @example
+     * swift test --filter testQuickNoteFromChat
+     */
+    @MainActor func testQuickNoteFromChat() async throws {
+        let suite = "Yobo.note.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.note = "기존 내용\n"
+        for (agent, input) in zip(AgentProvider.allCases, ["내일 4시 회의 메모", "요보야, Call Sam 메모해 줘!", "우유 사기 메모해둬"]) {
+            guard case .append = YoboAction.parse(input) else { return XCTFail(input) }
+            model.agent = agent
+            model.aiDraft = input
+            model.submitAIQuestion()
+            for _ in 0..<50 where model.isAskingAI { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(model.aiAnswer, "Quick Note에 저장했어요.")
+        }
+        let restored = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+        defer { restored.shutdown() }
+        XCTAssertEqual(restored.note, "기존 내용\n내일 4시 회의\nCall Sam\n우유 사기")
+        for input in ["내 메모", "이전 메모", "회의 메모 보여줘", "회의 메모하지 마", "메모해줘", "회의 메모 방법 알려줘"] {
+            if case .append = YoboAction.parse(input) { XCTFail(input) }
+        }
+    }
+
+    /**
      * Runs a conversation with no configured API and checks real clock changes.
      *
      * The test covers all provider choices, context, persistence and cancellation

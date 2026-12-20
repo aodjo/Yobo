@@ -99,13 +99,13 @@ private struct Arithmetic {
     }
 
     /**
-     * Reads a decimal or group with optional factorial and percentage suffixes.
+     * Reads a signed operand with optional postfix operations and exponentiation.
      *
-     * Factorial binds before the leading sign. A negative value inside a group
-     * or a fractional operand cannot be used as a factorial argument.
+     * Postfix operators bind before powers, which bind before the leading sign.
+     * Recursing on the exponent evaluates chained powers from right to left.
      *
      * @returns {Decimal} The operand after postfix operations and its leading sign.
-     * @throws {Failure} The operand is incomplete or its factorial is undefined.
+     * @throws {Failure} The operand is incomplete or its operation is undefined.
      * @example
      * let fraction = try parser.operand()
      */
@@ -133,7 +133,54 @@ private struct Arithmetic {
             value = try factorial(value)
         }
         if next == "%" { index += 1; hasOperation = true; value /= 100 }
+        let op = next
+        let doubleStar = op == "*" && index + 1 < input.count && input[index + 1] == "*"
+        if op == "^" || doubleStar {
+            index += doubleStar ? 2 : 1
+            hasOperation = true
+            let exponent = try operand()
+            value = try power(value, exponent)
+        }
         return negative ? -value : value
+    }
+
+    /**
+     * Raises a decimal to a signed power using repeated squaring for integers.
+     *
+     * Fractional exponents use real floating-point math. Reject non-real results
+     * and values outside the decimal range before displaying a hint.
+     *
+     * @param {Decimal} base - The operand before the power operator.
+     * @param {Decimal} exponent - The evaluated right-hand operand.
+     * @returns {Decimal} The computed power, including one for a zero exponent.
+     * @throws {Failure} The result is undefined or outside the supported range.
+     * @example
+     * let nine = try power(3, 2)
+     */
+    private func power(_ base: Decimal, _ exponent: Decimal) throws -> Decimal {
+        if exponent == 0 { return 1 }
+        if base == 0 {
+            guard exponent > 0 else { throw Failure.undefined }
+            return 0
+        }
+        let number = NSDecimalNumber(decimal: exponent)
+        var count = number.intValue.magnitude
+        if Decimal(count) != abs(exponent) {
+            let result = Foundation.pow(NSDecimalNumber(decimal: base).doubleValue, number.doubleValue)
+            guard result.isFinite, result != 0,
+                  let decimal = Decimal(string: String(result), locale: Locale(identifier: "en_US_POSIX")),
+                  !decimal.isNaN, decimal != 0 else { throw Failure.undefined }
+            return decimal
+        }
+        var factor = exponent < 0 ? 1 / base : base
+        var result: Decimal = 1
+        while count > 0 {
+            if count % 2 == 1 { result *= factor }
+            count /= 2
+            if count > 0 { factor *= factor }
+            guard !result.isNaN, !factor.isNaN, result != 0, factor != 0 else { throw Failure.undefined }
+        }
+        return result
     }
 
     /**

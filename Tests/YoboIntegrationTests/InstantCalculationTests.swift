@@ -3,6 +3,29 @@ import XCTest
 
 final class InstantCalculationTests: XCTestCase {
     /**
+     * Checks both power spellings, precedence and partially typed expressions.
+     *
+     * @returns {Void} XCTest reports ambiguous multiplication or incorrect powers.
+     * @example
+     * swift test --filter testInlinePowers
+     */
+    func testInlinePowers() {
+        for op in ["^", "**"] {
+            XCTAssertEqual(InstantCalculation.parse("3\(op)2"), .number(9))
+            XCTAssertEqual(InstantCalculation.parse("2 * 3 \(op) 2 + 1"), .number(19))
+            XCTAssertEqual(InstantCalculation.parse("2\(op)-3"), .number(0.125))
+            XCTAssertEqual(InstantCalculation.parse("9\(op)0.5"), .number(3))
+            XCTAssertEqual(InstantCalculation.parse("0\(op)-1"), .invalid)
+            XCTAssertNil(InstantCalculation.parse("3\(op)"))
+        }
+        XCTAssertEqual(InstantCalculation.parse("2**3^2"), .number(512))
+        XCTAssertEqual(InstantCalculation.parse("-3^2"), .number(-9))
+        XCTAssertEqual(InstantCalculation.parse("(-3)**2"), .number(9))
+        XCTAssertEqual(InstantCalculation.parse("3!^2"), .number(36))
+        XCTAssertNil(InstantCalculation.parse("3***2"))
+    }
+
+    /**
      * Checks factorial precedence, the empty product and invalid arguments.
      *
      * @returns {Void} XCTest reports incorrect results or loss of precision.

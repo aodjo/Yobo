@@ -23,7 +23,7 @@ struct PermissionSettings: View {
                         Text("Mac 앱 조작").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary)
                         Spacer()
                         Button { chooseApp() } label: { Label("앱 추가", systemImage: "plus") }
-                            .controlSize(.small)
+                            .buttonStyle(SettingsButtonStyle())
                     }
                     ForEach(model.managedApps, id: \.self) { bundle in
                         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
@@ -42,10 +42,10 @@ struct PermissionSettings: View {
                     if model.trusted {
                         Label("허용됨", systemImage: "checkmark.circle.fill").foregroundStyle(Palette.accent)
                     }
-                    Button("시스템 설정") { model.requestKeyboardPermission() }.controlSize(.small)
+                    Button("시스템 설정") { model.requestKeyboardPermission() }.buttonStyle(SettingsButtonStyle())
                 }
                 .padding(14)
-                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
             }
         }
         .font(.system(size: 13))
@@ -85,7 +85,7 @@ struct PermissionSettings: View {
                     Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary).rotationEffect(.degrees(open ? 90 : 0))
                 }
-                .padding(.horizontal, 14).frame(height: 46).contentShape(Rectangle())
+                .padding(.horizontal, 14).frame(height: 50).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityValue(open ? "펼쳐짐" : "접힘")
@@ -95,14 +95,15 @@ struct PermissionSettings: View {
                     HStack {
                         Text(entry.label)
                         Spacer()
-                        Picker(entry.label, selection: Binding(
+                        let policy = model.policy(entry, for: destination)
+                        SettingsMenu(selection: Binding(
                             get: { model.policy(entry, for: destination) },
-                            set: { model.setPolicy($0, for: entry, provider: destination) })) {
-                                ForEach(PermissionPolicy.allCases, id: \.self) { Text($0.label).tag($0) }
-                            }
-                            .labelsHidden().controlSize(.small).frame(width: 110)
+                            set: { model.setPolicy($0, for: entry, provider: destination) }),
+                            title: entry.label, options: PermissionPolicy.allCases, width: 122,
+                            symbol: policy == .ask ? "questionmark.circle" : policy == .allow ? "checkmark.circle.fill" : "minus.circle.fill",
+                            tint: policy == .ask ? Palette.accent : policy == .allow ? .mint : .red) { $0.label }
                     }
-                    .frame(height: 36).padding(.leading, 50).padding(.trailing, 14)
+                    .frame(height: 44).padding(.leading, 50).padding(.trailing, 14)
                 }
                 if id.hasPrefix("mac."), let bundle {
                     HStack {
@@ -112,13 +113,13 @@ struct PermissionSettings: View {
                             model.managedApps.removeAll { $0 == bundle }
                             expanded.remove(id)
                         }
-                        .controlSize(.small)
+                        .buttonStyle(SettingsButtonStyle())
                     }
                     .padding(.trailing, 14).padding(.bottom, 12)
                 }
             }
         }
-        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
     }
 
     /**

@@ -39,7 +39,7 @@ struct OpenRouterPicker: View {
     var body: some View {
         VStack(spacing: 10) {
             TextField("모델 이름 또는 ID 검색", text: $query)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(SettingsFieldStyle())
             if let catalog {
                 let matches = catalog.matches(query)
                 if matches.isEmpty {

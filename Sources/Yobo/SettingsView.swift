@@ -41,6 +41,9 @@ enum SettingsCategory: String, CaseIterable {
 struct SettingsView: View {
     @ObservedObject var model: YoboModel
     @State private var category: SettingsCategory
+    @State private var hovered: SettingsCategory?
+    @Namespace private var sidebarSelection
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     /**
      * Creates categorized settings backed by the island's live model.
@@ -79,6 +82,7 @@ struct SettingsView: View {
         .frame(minWidth: 760, minHeight: 500)
         .environment(\.colorScheme, .dark)
         .tint(Palette.accent)
+        .environment(\.settingsReduceMotion, systemReduceMotion || model.reduceMotion)
     }
 
     private var sidebar: some View {
@@ -95,23 +99,35 @@ struct SettingsView: View {
                         HStack(spacing: 10) {
                             Image(systemName: item.symbol)
                                 .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.white.opacity(category == item ? 1 : 0.9))
                                 .frame(width: 24, height: 24)
-                                .background(item.color, in: RoundedRectangle(cornerRadius: 6))
+                                .background(item.color.gradient, in: RoundedRectangle(cornerRadius: 7))
                             Text(item.title).font(.system(size: 13, weight: .medium))
                             Spacer(minLength: 0)
                         }
                         .foregroundStyle(.white.opacity(category == item ? 0.95 : 0.72))
                         .padding(.horizontal, 10)
                         .frame(height: 40)
-                        .background(.white.opacity(category == item ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8))
+                        .background {
+                            if category == item {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(Palette.accent.opacity(0.14))
+                                    .matchedGeometryEffect(id: "highlight", in: sidebarSelection)
+                            } else if hovered == item {
+                                RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.045))
+                            }
+                        }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(SoftButtonStyle())
+                    .onHover { inside in
+                        if inside { hovered = item } else if hovered == item { hovered = nil }
+                    }
                     .accessibilityAddTraits(category == item ? .isSelected : [])
                     .accessibilityIdentifier("settings.category.\(item.rawValue)")
                 }
             }
+            .animation(model.reduceMotion || systemReduceMotion ? nil : .smooth(duration: 0.24), value: category)
             Spacer(minLength: 24)
             Button { NSApp.terminate(nil) } label: {
                 Label("Yobo 종료", systemImage: "power")
@@ -179,24 +195,26 @@ struct SettingsView: View {
                     HStack {
                         Text("호출 키")
                         Spacer()
-                        Text("⌘  ⌘")
-                            .font(.system(size: 15, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.8))
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                            .accessibilityLabel("Command 두 번")
+                        HStack(spacing: 5) {
+                            ForEach(0..<2, id: \.self) { _ in
+                                Image(systemName: "command")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .frame(width: 30, height: 27)
+                                    .background(.white.opacity(0.085), in: RoundedRectangle(cornerRadius: 7))
+                            }
+                        }
+                        .accessibilityElement(children: .ignore).accessibilityLabel("Command 두 번")
                     }
                     .padding(16)
                     separator
-                    VStack(spacing: 14) {
+                    VStack(spacing: 9) {
                         HStack {
                             Text("두 번 누르는 간격")
                             Spacer()
                             Text(String(format: "%.2f초", model.doubleTapInterval))
-                                .monospacedDigit().foregroundStyle(Palette.secondary)
+                                .monospacedDigit().foregroundStyle(Palette.accent)
                         }
-                        Slider(value: $model.doubleTapInterval, in: 0.22...0.55)
-                            .controlSize(.small).accessibilityLabel("호출 키 입력 간격")
+                        SettingsSlider(value: $model.doubleTapInterval, range: 0.22...0.55, title: "호출 키 입력 간격")
                     }
                     .padding(16)
                 }
@@ -207,13 +225,10 @@ struct SettingsView: View {
                     HStack {
                         Text("자동 환산 목표 통화")
                         Spacer()
-                        Picker("목표 통화", selection: $model.targetCurrency) {
-                            ForEach(ExchangeRates.codes, id: \.self) { code in
-                                let name = Locale(identifier: "ko_KR").localizedString(forCurrencyCode: code) ?? code
-                                Text("\(code) · \(name)").tag(code)
-                            }
+                        SettingsMenu(selection: $model.targetCurrency, title: "목표 통화", options: ExchangeRates.codes, width: 172) { code in
+                            let name = Locale(identifier: "ko_KR").localizedString(forCurrencyCode: code) ?? code
+                            return "\(code) · \(name)"
                         }
-                        .labelsHidden().fixedSize()
                     }
                     .padding(16)
                 }
@@ -228,20 +243,18 @@ struct SettingsView: View {
                 HStack {
                     Text("움직임 줄이기")
                     Spacer()
-                    Toggle("움직임 줄이기", isOn: $model.reduceMotion)
-                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    SettingsSwitch(isOn: $model.reduceMotion, title: "움직임 줄이기")
                 }
                 .padding(16)
                 separator
-                VStack(spacing: 14) {
+                VStack(spacing: 9) {
                     HStack {
                         Text("애니메이션 속도")
                         Spacer()
                         Text(String(format: "%.1f×", model.speed))
-                            .monospacedDigit().foregroundStyle(Palette.secondary)
+                            .monospacedDigit().foregroundStyle(Palette.accent)
                     }
-                    Slider(value: $model.speed, in: 0.7...1.4)
-                        .controlSize(.small).accessibilityLabel("애니메이션 속도")
+                    SettingsSlider(value: $model.speed, range: 0.7...1.4, title: "애니메이션 속도")
                         .disabled(model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
                 }
                 .padding(16)
@@ -260,7 +273,7 @@ struct SettingsView: View {
                 sectionTitle("고정한 파일·폴더")
                 Spacer()
                 Button { model.chooseFiles() } label: { Label("추가", systemImage: "plus") }
-                    .controlSize(.small)
+                    .buttonStyle(SettingsButtonStyle())
             }
             settingsGroup {
                 if model.items.isEmpty {
@@ -338,8 +351,8 @@ struct SettingsView: View {
      * sectionTitle("호출")
      */
     private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.system(size: 11, weight: .medium))
-            .foregroundStyle(Palette.secondary).padding(.horizontal, 4)
+        Text(title).font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.white.opacity(0.64)).padding(.horizontal, 4)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -358,7 +371,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0, content: content)
             .font(.system(size: 13))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -368,7 +381,7 @@ private struct SettingsSegments<Option: Hashable>: View {
     let options: [Option]
     let label: (Option) -> String
     @Namespace private var segments
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.settingsReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
@@ -381,8 +394,8 @@ private struct SettingsSegments<Option: Hashable>: View {
                     } label: {
                         Text(label(option))
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(selected ? 1 : 0.72))
-                            .frame(maxWidth: .infinity, minHeight: 28)
+                            .foregroundStyle(selected ? Palette.accent : Color.white.opacity(0.7))
+                            .frame(maxWidth: .infinity, minHeight: 30)
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -392,7 +405,7 @@ private struct SettingsSegments<Option: Hashable>: View {
             }
             .background {
                 Color.clear
-                    .glassEffect(.regular.tint(Palette.accent.opacity(0.32)), in: Capsule())
+                    .glassEffect(.regular.tint(Palette.accent.opacity(0.20)), in: Capsule())
                     .matchedGeometryEffect(id: selection, in: segments, isSource: false)
                     .allowsHitTesting(false)
             }
@@ -438,7 +451,7 @@ private struct APISettings: View {
                         TextField("모델 ID", text: $draft.model)
                         if openRouter {
                             Button("모델 선택") { browsing = true }
-                                .controlSize(.small)
+                                .buttonStyle(SettingsButtonStyle())
                                 .popover(isPresented: $browsing) {
                                     OpenRouterPicker(selection: $draft.model)
                                 }
@@ -450,7 +463,7 @@ private struct APISettings: View {
                     SecureField(hasKey ? "키체인에 저장됨" : (openRouter ? "OpenRouter API 키" : "인증이 필요하면 입력"), text: $token)
                 }
             }
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(SettingsFieldStyle())
             HStack {
                 if openRouter && status.isEmpty {
                     Link("API 키 발급", destination: URL(string: "https://openrouter.ai/settings/keys")!)
@@ -468,6 +481,7 @@ private struct APISettings: View {
                             status = "키 삭제됨"
                         } catch { status = error.localizedDescription }
                     }
+                    .buttonStyle(SettingsButtonStyle())
                 }
                 Button("저장") {
                     do {
@@ -484,7 +498,7 @@ private struct APISettings: View {
                         status = "저장됨"
                     } catch { status = error.localizedDescription }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(SettingsButtonStyle(primary: true))
             }
         }
         .onAppear {

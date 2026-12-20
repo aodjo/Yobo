@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-final class CodexStreamInvocation: @unchecked Sendable {
+final class CLIStreamInvocation: @unchecked Sendable {
     private static let maximumFrameBytes = 8_000_000 /** Rejects an unterminated protocol frame before it can exhaust presentation memory. */
     private static let updateInterval: TimeInterval = 0.035 /** Coalesces real token bursts into roughly thirty UI updates per second. */
     private let lock = NSLock()
@@ -11,22 +11,23 @@ final class CodexStreamInvocation: @unchecked Sendable {
     private var finished = false
 
     /**
-     * Exchanges JSONL messages with a private local Codex app-server process.
+     * Exchanges JSONL messages with a private local agent process.
      *
      * An ephemeral thread uses the existing login without reading its
      * credentials. Stdout is drained continuously; stderr and temporary logs are
      * removed on every exit path. Only completed assistant text enters history.
      *
-     * @param {URL} executable - The installed Codex launcher.
+     * @param {LocalCLI} cli - The protocol to use.
+     * @param {URL} executable - The installed launcher.
      * @param {AIMessage[]} conversation - Completed turns followed by the new question.
      * @param {Function} onActivity - Receives transient operation labels separately from answer text.
      * @param {Function} onUpdate - Receives accumulated answer text during generation.
      * @returns {String} The completed assistant answer.
      * @throws {Error} Transport, protocol, timeout, login, or cancellation failed.
      * @example
-     * let reply = try invocation.run(executable: cli, conversation: messages, onUpdate: { print($0) })
+     * let reply = try invocation.run(cli: .codex, executable: url, conversation: messages, onUpdate: { print($0) })
      */
-    func run(executable: URL, conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void,
+    func run(cli: LocalCLI, executable: URL, conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void,
                 onActivity: @escaping @Sendable (String) -> Void = { _ in }) throws -> String {
         let manager = FileManager.default
         let directory = manager.temporaryDirectory.appendingPathComponent("Yobo-AI-\(UUID().uuidString)", isDirectory: true)
@@ -42,12 +43,18 @@ final class CodexStreamInvocation: @unchecked Sendable {
         task.standardInput = input
         task.standardOutput = output
         task.standardError = FileHandle.nullDevice
-        task.arguments = ["--no-daemon", "--search", "-c", "mcp_servers={}", "-c", "web_search=\"live\"", "-c", "project_doc_max_bytes=0"]
-        for feature in ["plugins", "in_app_browser", "browser_use_external", "shell_tool", "apps", "computer_use", "browser_use", "multi_agent", "multi_agent_v2",
-                        "view_image", "skill_search", "sleep_tool"] {
-            task.arguments! += ["--disable", feature]
+        if cli == .claude {
+            task.arguments = ["-p", "--verbose", "--output-format", "stream-json", "--include-partial-messages",
+                              "--strict-mcp-config", "--no-session-persistence", "--tools", "", "--permission-mode", "dontAsk",
+                              "--setting-sources", "", "--system-prompt", AgentProvider.instructions]
+        } else {
+            task.arguments = ["--no-daemon", "--search", "-c", "mcp_servers={}", "-c", "web_search=\"live\"", "-c", "project_doc_max_bytes=0"]
+            for feature in ["plugins", "in_app_browser", "browser_use_external", "shell_tool", "apps", "computer_use", "browser_use", "multi_agent", "multi_agent_v2",
+                            "view_image", "skill_search", "sleep_tool"] {
+                task.arguments! += ["--disable", feature]
+            }
+            task.arguments! += ["app-server", "--listen", "stdio://", "--log-dir", directory.path]
         }
-        task.arguments! += ["app-server", "--listen", "stdio://", "--log-dir", directory.path]
         try lock.withLock {
             if cancelled { throw CancellationError() }
             process = task
@@ -69,6 +76,14 @@ final class CodexStreamInvocation: @unchecked Sendable {
             DispatchQueue.global().asyncAfter(deadline: .now() + 2, execute: cleanup)
             task.waitUntilExit()
             cleanup.cancel()
+        }
+        if cli == .claude {
+            let data = try JSONEncoder().encode(conversation)
+            DispatchQueue.global().async {
+                try? input.fileHandleForWriting.write(contentsOf: data)
+                try? input.fileHandleForWriting.close()
+            }
+            return try readClaude(output.fileHandleForReading, onUpdate: onUpdate, onActivity: onActivity)
         }
         try send(["id": 0, "method": "initialize", "params": ["capabilities": ["experimentalApi": true], "clientInfo": ["name": "yobo", "title": "Yobo", "version": "0.1.0"]]], to: input.fileHandleForWriting)
         let computer = ComputerTool()
@@ -149,6 +164,61 @@ final class CodexStreamInvocation: @unchecked Sendable {
                         let answer = itemOrder.compactMap { messages[$0] }.joined(separator: "\n\n")
                         if !answer.isEmpty { onUpdate(answer); lastUpdate = Date() }
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * Consumes Claude Code stream events while ignoring diagnostics and reasoning.
+     *
+     * A completed result replaces partial output. An authentication failure never
+     * becomes an assistant message or a completed conversation.
+     *
+     * @param {FileHandle} output - Claude stdout carrying newline-delimited JSON.
+     * @param {Function} onUpdate - Receives cumulative text snapshots.
+     * @param {Function} onActivity - Receives the turn status.
+     * @returns {String} The final assistant response.
+     * @throws {Error} Cancellation, authentication or stream decoding failed.
+     * @example
+     * let text = try readClaude(stdout, onUpdate: update, onActivity: status)
+     */
+    private func readClaude(_ output: FileHandle, onUpdate: (String) -> Void, onActivity: (String) -> Void) throws -> String {
+        var buffer = Data()
+        var answer = ""
+        var lastUpdate = Date.distantPast
+        let failure = AgentError("Claude Code 요청에 실패했어요. 터미널에서 claude auth status를 확인해 주세요.")
+        let login = AgentError("Claude 로그인이 필요해요. 터미널에서 claude auth login을 실행해 주세요.")
+        while true {
+            let chunk = output.availableData
+            try checkCancellation()
+            guard !chunk.isEmpty, buffer.count + chunk.count < Self.maximumFrameBytes else { throw failure }
+            buffer.append(chunk)
+            while let newline = buffer.firstIndex(of: 10) {
+                let line = buffer.prefix(upTo: newline)
+                buffer.removeSubrange(...newline)
+                try checkCancellation()
+                guard let item = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+                if item["error"] as? String == "authentication_failed" { throw login }
+                switch item["type"] as? String {
+                case "system" where item["subtype"] as? String == "init":
+                    onActivity("요청 확인 중")
+                case "stream_event":
+                    guard let event = item["event"] as? [String: Any],
+                          let delta = event["delta"] as? [String: Any], delta["type"] as? String == "text_delta",
+                          let text = delta["text"] as? String else { continue }
+                    answer += text
+                    if Date().timeIntervalSince(lastUpdate) >= Self.updateInterval {
+                        onUpdate(answer)
+                        lastUpdate = Date()
+                    }
+                case "result":
+                    guard item["is_error"] as? Bool == false else { throw failure }
+                    let final = (item["result"] as? String ?? answer).trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !final.isEmpty else { throw CodexClientError.emptyReply }
+                    onUpdate(final)
+                    return final
+                default: continue
                 }
             }
         }

@@ -176,7 +176,21 @@ final class YoboModel: ObservableObject {
     var onOpenSettings: (() -> Void)?
     var onSuspendCollapse: ((Bool) -> Void)?
     private let defaults: UserDefaults
-    private let aiClient: any AIResponding
+    @Published var agent: AgentProvider {
+        didSet { defaults.set(agent.rawValue, forKey: "agentProvider") }
+    }
+    @Published var apiConfiguration: APIConfiguration {
+        didSet { defaults.set(try? JSONEncoder().encode(apiConfiguration), forKey: "agentAPI") }
+    }
+    private let injectedClient: (any AIResponding)?
+    private var aiClient: any AIResponding {
+        if let injectedClient { return injectedClient }
+        switch agent {
+        case .codex: return LocalAgentClient()
+        case .claude: return LocalAgentClient(cli: .claude)
+        case .api: return ChatAPIClient(configuration: apiConfiguration)
+        }
+    }
     private var aiTask: Task<Void, Never>?
     private var aiRequestID: UUID?
     private var timer: Timer?
@@ -251,15 +265,17 @@ final class YoboModel: ObservableObject {
      * identities and removing duplicate locations without modifying originals.
      *
      * @param {UserDefaults} [defaults=.standard] - The local preferences store.
-     * @param {AIResponding} [aiClient=CodexClient()] - The authenticated AI transport.
+     * @param {AIResponding} [aiClient=nil] - Optional transport override for isolated tests.
      * @param {MusicStore?} [musicStore=nil] - An optional store for observing native players.
      * @example
      * let model = YoboModel()
      */
-    init(defaults: UserDefaults = .standard, aiClient: any AIResponding = CodexClient(), musicStore: MusicStore? = nil) {
+    init(defaults: UserDefaults = .standard, aiClient: (any AIResponding)? = nil, musicStore: MusicStore? = nil) {
         self.music = musicStore ?? MusicStore()
         self.defaults = defaults
-        self.aiClient = aiClient
+        injectedClient = aiClient
+        agent = AgentProvider(rawValue: defaults.string(forKey: "agentProvider") ?? "") ?? .codex
+        apiConfiguration = defaults.data(forKey: "agentAPI").flatMap { try? JSONDecoder().decode(APIConfiguration.self, from: $0) } ?? APIConfiguration()
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home
         note = defaults.string(forKey: "quickNote") ?? ""
         let currency = defaults.string(forKey: "targetCurrency") ?? "KRW"
@@ -536,7 +552,7 @@ final class YoboModel: ObservableObject {
     }
 
     /**
-     * Sends a nonempty draft to Codex and presents its answer inside the island.
+     * Sends a nonempty draft to the selected agent and presents its answer inside the island.
      *
      * Repeated Return presses cannot start duplicate requests. Successful messages
      * form recent conversation context; failures restore the submitted draft only
@@ -560,7 +576,7 @@ final class YoboModel: ObservableObject {
         aiAnswer = ""
         hasUnreadAIAnswer = false
         aiError = nil
-        aiActivity = "Codex 연결 중"
+        aiActivity = "\(agent.rawValue) 연결 중"
         isAskingAI = true
         aiDraft = ""
         composing = false

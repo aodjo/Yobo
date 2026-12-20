@@ -65,7 +65,7 @@ final class CodexStreamTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let updates = LockedAIUpdates()
         let activities = LockedAIUpdates()
-        let reply = try await CodexClient(executableURL: directory.appendingPathComponent("codex"))
+        let reply = try await LocalAgentClient(executableURL: directory.appendingPathComponent("codex"))
             .answer(to: [AIMessage(role: "user", content: "normal")], onUpdate: { updates.append($0) },
                     onActivity: { activities.append($0) })
         XCTAssertEqual(activities.values, ["요청 확인 중", "웹 검색 중 · 서울 날씨", "검색 결과 확인 중 · example.org",
@@ -89,7 +89,7 @@ final class CodexStreamTests: XCTestCase {
         let directory = try makeFixture()
         defer { try? FileManager.default.removeItem(at: directory) }
         let updates = LockedAIUpdates()
-        let client = CodexClient(executableURL: directory.appendingPathComponent("codex"))
+        let client = LocalAgentClient(executableURL: directory.appendingPathComponent("codex"))
         let request = Task { try await client.answer(to: [AIMessage(role: "user", content: "cancel")], onUpdate: { updates.append($0) }) }
         for _ in 0..<200 {
             if !updates.values.isEmpty { break }
@@ -116,7 +116,7 @@ final class CodexStreamTests: XCTestCase {
         let directory = try makeFixture()
         defer { try? FileManager.default.removeItem(at: directory) }
         do {
-            _ = try await CodexClient(executableURL: directory.appendingPathComponent("codex"))
+            _ = try await LocalAgentClient(executableURL: directory.appendingPathComponent("codex"))
                 .answer(to: [AIMessage(role: "user", content: "fail")])
             XCTFail("A failed turn was returned as an answer.")
         } catch CodexClientError.usageLimit {} catch { XCTFail("Unexpected transport error: \(error)") }

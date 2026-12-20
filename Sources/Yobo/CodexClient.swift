@@ -75,42 +75,51 @@ enum CodexClientError: LocalizedError {
     }
 }
 
-struct CodexClient: AIResponding {
+enum LocalCLI: String, Sendable {
+    case codex, claude
+}
+
+struct LocalAgentClient: AIResponding {
+    let cli: LocalCLI
     let executableURL: URL?
 
     /**
-     * Creates a client that uses the local Codex CLI's existing login.
+     * Creates a client that uses the selected CLI's existing login.
      *
-     * Authentication is handled entirely by Codex; Yobo never reads or copies its
+     * Authentication is handled entirely by the CLI; Yobo never reads or copies its
      * credentials. An explicit executable supports isolated transport tests.
      *
+     * @param {LocalCLI} [cli=.codex] - The locally authenticated agent.
      * @param {URL?} [executableURL=nil] - A CLI location, or nil for automatic discovery.
      * @example
-     * let client = CodexClient()
+     * let client = LocalAgentClient()
      */
-    init(executableURL: URL? = nil) { self.executableURL = executableURL }
+    init(cli: LocalCLI = .codex, executableURL: URL? = nil) {
+        self.cli = cli
+        self.executableURL = executableURL
+    }
 
     /**
-     * Runs a cancellable, temporary Codex question without blocking the UI.
+     * Runs a cancellable, temporary CLI question without blocking the UI.
      *
      * The invocation uses the CLI's login and default model. Project
      * instructions, and persistent Codex sessions are disabled for this chat.
      *
      * @async
      * @param {AIMessage[]} conversation - The recent conversation to answer.
-     * @returns {String} The completed answer from Codex.
+     * @returns {String} The completed answer from the selected agent.
      * @throws {Error} The CLI is unavailable, fails, times out, or is cancelled.
      * @example
-     * let reply = try await CodexClient().answer(to: messages)
+     * let reply = try await LocalAgentClient().answer(to: messages)
      */
     func answer(to conversation: [AIMessage]) async throws -> String {
         try await answer(to: conversation, onUpdate: { _ in })
     }
 
     /**
-     * Streams real answer snapshots through the local Codex app-server protocol.
+     * Streams real answer snapshots from the selected local CLI.
      *
-     * Each request uses a temporary thread with search and approved Mac actions and the existing CLI login.
+     * Each request uses an ephemeral session. Only Codex receives the Mac tool.
      * Updates contain only assistant message text; reasoning and tool events are
      * never exposed as answers. Cancellation terminates this request's process.
      *
@@ -125,13 +134,13 @@ struct CodexClient: AIResponding {
      */
     func answer(to conversation: [AIMessage], onUpdate: @escaping @Sendable (String) -> Void,
                 onActivity: @escaping @Sendable (String) -> Void = { _ in }) async throws -> String {
-        let executable = try executableURL ?? Self.findExecutable()
-        let invocation = CodexStreamInvocation()
+        let executable = try executableURL ?? Self.findExecutable(cli)
+        let invocation = CLIStreamInvocation()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try invocation.run(executable: executable, conversation: conversation, onUpdate: onUpdate, onActivity: onActivity) })
+                    continuation.resume(with: Result { try invocation.run(cli: cli, executable: executable, conversation: conversation, onUpdate: onUpdate, onActivity: onActivity) })
                 }
             }
         } onCancel: {
@@ -140,17 +149,18 @@ struct CodexClient: AIResponding {
     }
 
     /**
-     * Finds Codex in standard CLI locations, including NVM installations used by GUI apps.
+     * Finds the selected CLI in standard CLI locations, including NVM installations used by GUI apps.
      *
      * Finder-launched applications usually lack the user's interactive shell PATH.
      * The newest installed NVM version is tried after explicit PATH locations.
      *
-     * @returns {URL} An executable Codex launcher.
+     * @param {LocalCLI} cli - The executable to locate.
+     * @returns {URL} An executable launcher.
      * @throws {CodexClientError} No supported executable was found.
      * @example
-     * let executable = try CodexClient.findExecutable()
+     * let executable = try LocalAgentClient.findExecutable(.claude)
      */
-    static func findExecutable() throws -> URL {
+    static func findExecutable(_ cli: LocalCLI) throws -> URL {
         let manager = FileManager.default
         let home = manager.homeDirectoryForCurrentUser
         let paths = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
@@ -163,9 +173,10 @@ struct CodexClient: AIResponding {
         directories += versions.sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedDescending }
             .map { $0.appendingPathComponent("bin") }
         for directory in directories {
-            let executable = directory.appendingPathComponent("codex")
+            let executable = directory.appendingPathComponent(cli.rawValue)
             if manager.isExecutableFile(atPath: executable.path) { return executable }
         }
+        if cli == .claude { throw AgentError("Claude Code를 설치한 뒤 다시 시도해 주세요.") }
         throw CodexClientError.notInstalled
     }
 }

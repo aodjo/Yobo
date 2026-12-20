@@ -166,7 +166,7 @@ struct SettingsView: View {
                 settingsGroup {
                     ForEach(model.calendarGrants, id: \.self) { grant in
                         HStack(spacing: 12) {
-                            Text(grant.createsEvents ? "일정 추가" : "일정 조회")
+                            Text(grant.operation.label)
                             Text(grant.provider)
                                 .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                                 .help(grant.provider)

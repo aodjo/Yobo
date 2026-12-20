@@ -203,10 +203,11 @@ final class YoboModel: ObservableObject {
     private func aiClient(for requestID: UUID) -> any AIResponding {
         if let injectedClient { return injectedClient }
         let provider = calendarProvider
+        let calendarSession = CalendarSession()
         let handle: YoboHandler = { [weak self] action in
             guard let self, self.aiRequestID == requestID, self.isAskingAI, !Task.isCancelled,
                   self.aiToolReceipt == nil || action.isReadOnly else { return nil }
-            let result = try await self.performLocal(action, provider: provider)
+            let result = try await self.performLocal(action, provider: provider, calendarSession: calendarSession)
             guard self.aiRequestID == requestID, self.isAskingAI else { throw CancellationError() }
             if !action.isReadOnly, let result {
                 self.aiToolReceipt = result

@@ -104,7 +104,17 @@ final class YoboModel: ObservableObject {
         didSet { defaults.set(note, forKey: "quickNote") }
     }
     @Published var aiDraft: String {
-        didSet { defaults.set(aiDraft, forKey: "aiDraft") }
+        didSet {
+            defaults.set(aiDraft, forKey: "aiDraft")
+            calculation = InstantCalculation.parse(aiDraft, target: targetCurrency)
+        }
+    }
+    @Published private(set) var calculation: InstantCalculation?
+    @Published var targetCurrency: String {
+        didSet {
+            defaults.set(targetCurrency, forKey: "targetCurrency")
+            calculation = InstantCalculation.parse(aiDraft, target: targetCurrency)
+        }
     }
     @Published var composing = false {
         didSet { synchronizeMusicObservation() }
@@ -168,7 +178,7 @@ final class YoboModel: ObservableObject {
     var aiMessages: [AIMessage] { aiConversations.first(where: { $0.id == activeAIConversationID })?.messages ?? [] }
     var aiThreadVisible: Bool { !aiHistoryPresented && (composing || aiAnswerPresented) && (!aiMessages.isEmpty || isAskingAI || aiError != nil) }
     var aiEditorTop: CGFloat { selected == .home && aiThreadVisible ? 192 : 50 }
-    var aiEditorHeight: CGFloat { selected == .home && aiThreadVisible ? 40 : 78 }
+    var aiEditorHeight: CGFloat { selected == .home && (aiThreadVisible || calculation != nil) ? 40 : 78 }
     /**
      * Keeps the idle surface at the physical notch size without decorative wings.
      *
@@ -208,6 +218,8 @@ final class YoboModel: ObservableObject {
         self.aiClient = aiClient
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home
         note = defaults.string(forKey: "quickNote") ?? ""
+        let currency = defaults.string(forKey: "targetCurrency") ?? "KRW"
+        targetCurrency = ExchangeRates.codes.contains(currency) ? currency : "KRW"
         aiDraft = defaults.string(forKey: "aiDraft") ?? ""
         aiConversations = defaults.data(forKey: "aiConversations").flatMap { try? JSONDecoder().decode([AIConversation].self, from: $0) } ?? []
         activeAIConversationID = defaults.string(forKey: "activeAIConversation").flatMap(UUID.init(uuidString:))
@@ -219,6 +231,7 @@ final class YoboModel: ObservableObject {
             aiQuestion = active.messages.last(where: { $0.role == "user" })?.content ?? ""
             aiAnswer = active.messages.last(where: { $0.role == "assistant" })?.content ?? ""
         } else { activeAIConversationID = nil }
+        calculation = InstantCalculation.parse(aiDraft, target: targetCurrency)
         composing = !aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let saved = defaults.data(forKey: "dropfileItems").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) }
         let oldFolders = defaults.data(forKey: "pinnedFolders").flatMap { try? JSONDecoder().decode([FileReference].self, from: $0) } ?? []

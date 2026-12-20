@@ -162,6 +162,23 @@ struct SettingsView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
+                sectionTitle("환율")
+                settingsGroup {
+                    HStack {
+                        Text("자동 환산 목표 통화")
+                        Spacer()
+                        Picker("목표 통화", selection: $model.targetCurrency) {
+                            ForEach(ExchangeRates.codes, id: \.self) { code in
+                                let name = Locale(identifier: "ko_KR").localizedString(forCurrencyCode: code) ?? code
+                                Text("\(code) · \(name)").tag(code)
+                            }
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                    .padding(16)
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
                 sectionTitle("권한")
                 settingsGroup {
                     HStack(spacing: 14) {

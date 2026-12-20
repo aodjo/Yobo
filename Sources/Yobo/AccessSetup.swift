@@ -4,6 +4,10 @@ import SwiftUI
 /** Keeps the actual application bundle available while System Settings has focus. */
 @MainActor
 final class AccessSetupController {
+    private let strip = NSPanel(contentRect: NSRect(origin: .zero, size: AccessStrip.size),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private var tracking: Timer?
+    private var missingSince: TimeInterval?
     private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 284, height: 236),
                                 styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
 
@@ -15,6 +19,15 @@ final class AccessSetupController {
      * let setup = AccessSetupController(model: model)
      */
     init(model: YoboModel) {
+        strip.identifier = NSUserInterfaceItemIdentifier("yobo.accessStrip")
+        strip.isReleasedWhenClosed = false
+        strip.level = .floating
+        strip.hidesOnDeactivate = false
+        strip.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        strip.isOpaque = false
+        strip.backgroundColor = .clear
+        strip.hasShadow = true
+        strip.contentView = NSHostingView(rootView: AccessStrip(model: model) { [weak self] in self?.stopTracking() })
         panel.title = "Yobo"
         panel.identifier = NSUserInterfaceItemIdentifier("yobo.accessSetup")
         panel.isReleasedWhenClosed = false
@@ -29,25 +42,130 @@ final class AccessSetupController {
     }
 
     /**
-     * Offers setup without triggering a second system permission prompt.
+     * Shows onboarding or follows the system pane after an explicit request.
      *
-     * Only a user action opens the system pane. The panel stays near the edge
-     * so the app list remains available as a drop destination.
-     *
-     * @param {Bool} openSettings - Whether the user requested the privacy pane.
-     * @returns {Void} The panel remains visible until dismissed.
+     * @param {Bool} openSettings - Whether to navigate to the privacy pane.
+     * @returns {Void} Launch failure leaves the original instructions available.
      * @example
      * setup.present(openSettings: true)
      */
     func present(openSettings: Bool) {
-        if !panel.isVisible { panel.center() }
-        if openSettings, let frame = (NSScreen.main ?? panel.screen)?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: frame.minX + 16, y: frame.midY - panel.frame.height / 2))
+        stopTracking()
+        guard openSettings,
+              NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!) else {
+            panel.center()
+            panel.orderFrontRegardless()
+            return
         }
-        panel.orderFrontRegardless()
-        if openSettings {
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        panel.orderOut(nil)
+        missingSince = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                self.followSettings()
+            }
         }
+        tracking = timer
+        RunLoop.main.add(timer, forMode: .common)
+        followSettings()
+    }
+
+    /**
+     * Ends window sampling when the guide is dismissed or its target disappears.
+     *
+     * @returns {Void} No further timer callbacks are scheduled.
+     * @example
+     * stopTracking()
+     */
+    private func stopTracking() {
+        tracking?.invalidate()
+        tracking = nil
+        strip.orderOut(nil)
+    }
+
+    /**
+     * Tracks only visible System Settings window geometry, without reading its UI.
+     *
+     * Quartz uses the primary display's top left. AppKit uses its bottom left.
+     * Allow a cold launch before falling back to the standalone setup panel.
+     *
+     * @returns {Void} Moves the strip only when its anchor changes.
+     * @example
+     * followSettings()
+     */
+    private func followSettings() {
+        let screens = NSScreen.screens
+        let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.processIdentifier
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        guard let pid, let primary = screens.first,
+              let window = windows?.first(where: {
+                  $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0
+              }),
+              let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: bounds), rect.width >= AccessStrip.size.width else {
+            let now = ProcessInfo.processInfo.systemUptime
+            if missingSince == nil { missingSince = now }
+            if now - (missingSince ?? now) > (strip.isVisible ? 0.4 : 5) {
+                let fallback = !strip.isVisible
+                stopTracking()
+                if fallback { present(openSettings: false) }
+            }
+            return
+        }
+        missingSince = nil
+        let frame = CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+        let anchor = CGPoint(x: frame.midX, y: frame.minY + 1)
+        let screen = screens.first { $0.frame.contains(anchor) } ?? screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) } ?? primary
+        let origin = AccessStrip.origin(window: frame, visible: screen.visibleFrame)
+        if strip.frame.origin != origin { strip.setFrameOrigin(origin) }
+        if !strip.isVisible { strip.orderFrontRegardless() }
+    }
+}
+
+struct AccessStrip: View {
+    static let size = CGSize(width: 260, height: 54)
+    @ObservedObject var model: YoboModel
+    let close: () -> Void
+
+    /**
+     * Aligns the guide below the settings window, or just inside its lower edge.
+     *
+     * The inset fallback keeps the icon above the Dock on maximized displays.
+     *
+     * @param {CGRect} window - System Settings frame in AppKit coordinates.
+     * @param {CGRect} visible - Usable screen area on the target display.
+     * @returns {CGPoint} Integral bottom-left origin for the floating guide.
+     * @example
+     * let point = AccessStrip.origin(window: frame, visible: screen.visibleFrame)
+     */
+    static func origin(window: CGRect, visible: CGRect) -> CGPoint {
+        let gap: CGFloat = 6
+        let below = window.minY - size.height - gap
+        let y = below >= visible.minY ? below : max(visible.minY, window.minY) + gap
+        let x = window.midX - size.width / 2
+        return CGPoint(x: min(max(visible.minX, x), visible.maxX - size.width).rounded(),
+                       y: min(y, visible.maxY - size.height).rounded())
+    }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            BundleDragIcon().frame(width: 42, height: 42)
+                .help("Yobo.app을 위 목록으로 드래그하세요")
+            if model.trusted {
+                Label("Yobo 접근 허용됨", systemImage: "checkmark.circle.fill").foregroundStyle(.mint)
+            } else {
+                Label("위 목록으로 드래그하세요", systemImage: "arrow.up")
+            }
+            Spacer(minLength: 0)
+            Button(action: close) { Image(systemName: "xmark.circle.fill").font(.system(size: 16)) }
+                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("닫기")
+        }
+        .font(.system(size: 12, weight: .medium))
+        .padding(.leading, 7).padding(.trailing, 13)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .environment(\.colorScheme, .dark)
+        .onChange(of: model.trusted) { _, allowed in if allowed { close() } }
     }
 }
 
@@ -65,7 +183,7 @@ struct AccessSetupView: View {
             if model.trusted {
                 Label("Yobo 접근 허용됨", systemImage: "checkmark.circle.fill").foregroundStyle(.mint)
             } else {
-                Text("위 아이콘을 시스템 설정의 앱 목록에\n끌어 놓고 Yobo 스위치를 켜세요.")
+                Text("시스템 설정을 열고 창 아래의 Yobo 아이콘을\n앱 목록에 끌어 놓으세요.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).lineSpacing(3)
             }
             HStack {

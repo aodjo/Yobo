@@ -23,3 +23,28 @@ final class AccessSetupTests: XCTestCase {
         XCTAssertTrue(BundleDragView().acceptsFirstMouse(for: nil))
     }
 }
+
+extension AccessSetupTests {
+    /**
+     * Verifies bottom attachment, edge clamping and negative display coordinates.
+     *
+     * @returns {Void} XCTest reports detached or offscreen placement.
+     * @example
+     * swift test --filter testGuideFollowsSettings
+     */
+    @MainActor func testGuideFollowsSettings() {
+        let visible = CGRect(x: -1600, y: 80, width: 1600, height: 1000)
+        var window = CGRect(x: -1300, y: 240, width: 740, height: 800)
+        let guide = CGRect(origin: AccessStrip.origin(window: window, visible: visible), size: AccessStrip.size)
+        XCTAssertEqual(guide.maxY, window.minY - 6)
+        XCTAssertEqual(guide.midX, window.midX)
+        window.origin.x += 90
+        XCTAssertEqual(AccessStrip.origin(window: window, visible: visible).x, guide.minX + 90)
+        window.origin.y = visible.minY
+        let inset = CGRect(origin: AccessStrip.origin(window: window, visible: visible), size: AccessStrip.size)
+        XCTAssertEqual(inset.minY, window.minY + 6)
+        XCTAssertTrue(window.contains(inset))
+        window.origin.x = -1900
+        XCTAssertEqual(AccessStrip.origin(window: window, visible: visible).x, visible.minX)
+    }
+}

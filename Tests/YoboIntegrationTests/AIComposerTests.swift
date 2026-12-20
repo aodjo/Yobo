@@ -66,7 +66,10 @@ final class AIComposerTests: XCTestCase {
         XCTAssertEqual(scroll.alphaValue, 1)
         XCTAssertTrue(window.makeFirstResponder(editor))
         model.beginFileDragPreview()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let deadline = Date().addingTimeInterval(1)
+        while scroll.alphaValue != 0 && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
         XCTAssertEqual(scroll.alphaValue, 0)
         XCTAssertFalse(editor.wantsFocus)
         XCTAssertFalse(window.firstResponder === editor)

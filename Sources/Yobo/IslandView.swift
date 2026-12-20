@@ -178,7 +178,7 @@ struct IslandView: View {
             .frame(maxHeight: .infinity, alignment: .top)
             HStack(alignment: .top, spacing: 2) {
                 AIComposerEditor(text: $model.aiDraft,
-                                 presented: model.selected == .home && !model.aiHistoryPresented && (model.composing || model.aiAnswerPresented),
+                                 presented: !model.fileDragActive && model.selected == .home && !model.aiHistoryPresented && (model.composing || model.aiAnswerPresented),
                                  wantsFocus: model.expanded && !awaitingApproval && model.selected != .notes && !model.fileDragActive && !model.aiHistoryPresented,
                                  onBegin: model.beginComposing,
                                  onDismiss: {

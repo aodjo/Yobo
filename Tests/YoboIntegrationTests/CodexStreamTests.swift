@@ -92,7 +92,8 @@ final class CodexStreamTests: XCTestCase {
         let directory = try makeFixture()
         defer { try? FileManager.default.removeItem(at: directory) }
         let actions = LockedAIUpdates()
-        let client = LocalAgentClient(executableURL: directory.appendingPathComponent("codex")) { command, seconds in
+        let client = LocalAgentClient(executableURL: directory.appendingPathComponent("codex")) { action in
+            guard case let .timer(command, seconds) = action else { return nil }
             actions.append("\(command.rawValue) \(seconds)")
             return "ok"
         }

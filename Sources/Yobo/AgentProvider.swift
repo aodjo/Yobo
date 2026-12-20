@@ -155,7 +155,8 @@ struct ChatAPIClient: AIResponding {
         } else if url.host == "api.openai.com" {
             throw AgentError("설정 → Agent에서 API 키를 저장해 주세요.")
         }
-        let messages = [AIMessage(role: "system", content: AgentProvider.instructions)] + conversation
+        let extra = conversation.first?.role == "system" ? conversation[0].content : ""
+        let messages = [AIMessage(role: "system", content: AgentProvider.instructions + "\n" + extra)] + conversation.dropFirst(extra.isEmpty ? 0 : 1)
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "model": configuration.model, "stream": true,
             "messages": messages.map { ["role": $0.role, "content": $0.content] }

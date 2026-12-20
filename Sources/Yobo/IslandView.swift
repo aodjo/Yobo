@@ -125,7 +125,7 @@ struct IslandView: View {
             .contentShape(IslandShape())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(awaitingApproval ? "컴퓨터 사용 승인 확인" : model.isAskingAI ? "AI 답변 생성 중" : model.hasUnreadAIAnswer ? "새 AI 답변 열기" : "Yobo 열기")
+        .accessibilityLabel(awaitingApproval ? (approval.pending?.title ?? "작업 승인 확인") : model.isAskingAI ? "AI 답변 생성 중" : model.hasUnreadAIAnswer ? "새 AI 답변 열기" : "Yobo 열기")
         .onChange(of: awaitingApproval) { _, _ in model.onResize?() }
     }
 

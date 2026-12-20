@@ -82,7 +82,7 @@ enum LocalCLI: String, Sendable {
 struct LocalAgentClient: AIResponding {
     let cli: LocalCLI
     let executableURL: URL?
-    let timerHandler: TimerHandler?
+    let yoboHandler: YoboHandler?
 
     /**
      * Creates a client that uses the selected CLI's existing login.
@@ -90,14 +90,14 @@ struct LocalAgentClient: AIResponding {
      * Authentication is handled entirely by the CLI; Yobo never reads or copies its
      * credentials. An explicit executable supports isolated transport tests.
      *
-     * @param {TimerHandler?} [timerHandler=nil] - Optional request-scoped Focus control.
+     * @param {YoboHandler?} [yoboHandler=nil] - Optional request-scoped utility control.
      * @param {LocalCLI} [cli=.codex] - The locally authenticated agent.
      * @param {URL?} [executableURL=nil] - A CLI location, or nil for automatic discovery.
      * @example
      * let client = LocalAgentClient()
      */
-    init(cli: LocalCLI = .codex, executableURL: URL? = nil, timerHandler: TimerHandler? = nil) {
-        self.timerHandler = timerHandler
+    init(cli: LocalCLI = .codex, executableURL: URL? = nil, yoboHandler: YoboHandler? = nil) {
+        self.yoboHandler = yoboHandler
         self.cli = cli
         self.executableURL = executableURL
     }
@@ -143,7 +143,7 @@ struct LocalAgentClient: AIResponding {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try invocation.run(cli: cli, timerHandler: timerHandler, executable: executable, conversation: conversation, onUpdate: onUpdate, onActivity: onActivity) })
+                    continuation.resume(with: Result { try invocation.run(cli: cli, yoboHandler: yoboHandler, executable: executable, conversation: conversation, onUpdate: onUpdate, onActivity: onActivity) })
                 }
             }
         } onCancel: {

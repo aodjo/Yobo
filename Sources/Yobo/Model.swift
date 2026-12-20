@@ -186,7 +186,7 @@ final class YoboModel: ObservableObject {
     /**
      * Scopes local tool access to the active request and its selected provider.
      *
-     * Late tool calls from a cancelled or replaced task cannot mutate the clock.
+     * Late calls from a cancelled or replaced task cannot mutate utilities.
      *
      * @param {UUID} requestID - The turn that owns the tool.
      * @returns {AIResponding} A transport for this turn only.
@@ -195,16 +195,26 @@ final class YoboModel: ObservableObject {
      */
     private func aiClient(for requestID: UUID) -> any AIResponding {
         if let injectedClient { return injectedClient }
-        switch agent {
-        case .codex:
-            return LocalAgentClient { [weak self] command, seconds in
-                guard let self, self.aiRequestID == requestID, self.isAskingAI else { return nil }
-                return self.controlFocus(command, seconds: seconds)
+        let provider = agent.rawValue
+        let handle: YoboHandler = { [weak self] action in
+            guard let self, self.aiRequestID == requestID, self.isAskingAI, !Task.isCancelled,
+                  self.aiToolReceipt == nil || action.isReadOnly else { return nil }
+            let result = try await self.performLocal(action, provider: provider)
+            guard self.aiRequestID == requestID, self.isAskingAI else { throw CancellationError() }
+            if !action.isReadOnly, let result {
+                self.aiToolReceipt = result
+                self.aiToolNavigated = action.navigates
             }
-        case .claude: return LocalAgentClient(cli: .claude)
-        case .api: return ChatAPIClient(configuration: apiConfiguration)
+            return result
+        }
+        switch agent {
+        case .codex: return LocalAgentClient(yoboHandler: handle)
+        case .claude: return YoboToolClient(provider: LocalAgentClient(cli: .claude), handle: handle)
+        case .api: return YoboToolClient(provider: ChatAPIClient(configuration: apiConfiguration), handle: handle)
         }
     }
+    private var aiToolReceipt: String?
+    private var aiToolNavigated = false
     private var aiTask: Task<Void, Never>?
     private var aiRequestID: UUID?
     private var timer: Timer?
@@ -335,7 +345,7 @@ final class YoboModel: ObservableObject {
      */
     func shutdown() {
         music.stop()
-        if isAskingAI && aiDraft.isEmpty { aiDraft = aiQuestion }
+        if isAskingAI && aiDraft.isEmpty && aiToolReceipt == nil { aiDraft = aiQuestion }
         aiRequestID = nil
         aiTask?.cancel()
         aiTask = nil
@@ -601,6 +611,8 @@ final class YoboModel: ObservableObject {
         activeAIConversationID = conversationID
         let priorMessages = aiMessages
         let messages = Array(priorMessages.suffix(40)) + [AIMessage(role: "user", content: question)]
+        aiToolReceipt = nil
+        aiToolNavigated = false
         let client = aiClient(for: requestID)
         aiRequestID = requestID
         aiQuestion = question
@@ -617,11 +629,7 @@ final class YoboModel: ObservableObject {
             do {
                 guard self?.aiRequestID == requestID, !Task.isCancelled else { return }
                 let reply: String
-                let timerContext = priorMessages.last?.role == "assistant" && priorMessages.last?.content.hasPrefix("타이머") == true
-                let action = YoboAction.parse(question, timerContext: timerContext)
-                if let action, let self {
-                    reply = self.performLocal(action)
-                } else {
+                do {
                     reply = try await client.answer(to: messages, onUpdate: { [weak self] partial in
                         Task { @MainActor [weak self] in
                             guard let self, self.aiRequestID == requestID, self.isAskingAI,
@@ -635,11 +643,14 @@ final class YoboModel: ObservableObject {
                             self.aiActivity = label
                         }
                     })
+                } catch {
+                    guard let self, self.aiRequestID == requestID, let receipt = self.aiToolReceipt else { throw error }
+                    reply = receipt
                 }
                 guard let self, self.aiRequestID == requestID, !Task.isCancelled else { return }
                 self.aiAnswer = reply
                 self.aiActivity = nil
-                self.hasUnreadAIAnswer = action?.navigates != true && !(self.expanded && self.selected == .home && self.aiAnswerPresented && !self.composing)
+                self.hasUnreadAIAnswer = !self.aiToolNavigated && !(self.expanded && self.selected == .home && self.aiAnswerPresented && !self.composing)
                 self.aiConversations.removeAll(where: { $0.id == conversationID })
                 self.aiConversations.insert(AIConversation(id: conversationID, updatedAt: Date(),
                     messages: Array((priorMessages + [AIMessage(role: "user", content: question), AIMessage(role: "assistant", content: reply)]).suffix(100))), at: 0)
@@ -654,7 +665,7 @@ final class YoboModel: ObservableObject {
                 self.isAskingAI = false
                 self.aiRequestID = nil
                 self.aiTask = nil
-                if self.aiDraft.isEmpty { self.aiDraft = question }
+                if self.aiDraft.isEmpty && self.aiToolReceipt == nil { self.aiDraft = question }
             }
         }
     }
@@ -774,7 +785,7 @@ final class YoboModel: ObservableObject {
         aiTask?.cancel()
         aiTask = nil
         isAskingAI = false
-        if aiDraft.isEmpty { aiDraft = aiQuestion }
+        if aiDraft.isEmpty && aiToolReceipt == nil { aiDraft = aiQuestion }
         beginComposing()
     }
 

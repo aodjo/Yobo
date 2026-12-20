@@ -152,16 +152,33 @@ final class AIRequestTests: XCTestCase {
         try await waitForReply(model)
         XCTAssertTrue(model.hasUnreadAIAnswer)
         model.select(.dropfile)
-        model.expanded = true
+        model.resumeIsland(revealUnread: false)
+        XCTAssertEqual(model.selected, .dropfile)
         XCTAssertTrue(model.hasUnreadAIAnswer)
         model.expanded = false
+        model.beginComposing()
         model.aiDraft = "보존할 다음 초안"
-        model.revealUnreadAIAnswer()
+        model.resumeIsland(revealUnread: false)
+        XCTAssertTrue(model.composing)
+        XCTAssertFalse(model.aiAnswerPresented)
+        XCTAssertTrue(model.hasUnreadAIAnswer)
+        model.expanded = false
+        model.endComposing()
+        model.resumeIsland(revealUnread: false)
+        XCTAssertFalse(model.aiAnswerPresented)
+        XCTAssertEqual(model.aiDraft, "보존할 다음 초안")
+        XCTAssertTrue(model.hasUnreadAIAnswer)
+        model.expanded = false
+        model.toggleAIHistory()
+        model.resumeIsland(revealUnread: false)
+        XCTAssertTrue(model.aiHistoryPresented)
+        XCTAssertTrue(model.hasUnreadAIAnswer)
+        model.toggleAIHistory()
+        model.expanded = false
+        model.resumeIsland(revealUnread: true)
         XCTAssertEqual(model.selected, .home)
         XCTAssertTrue(model.aiAnswerPresented)
-        XCTAssertTrue(model.hasUnreadAIAnswer)
         XCTAssertEqual(model.aiDraft, "보존할 다음 초안")
-        model.expanded = true
         XCTAssertFalse(model.hasUnreadAIAnswer)
         model.beginComposing()
         model.submitAIQuestion()

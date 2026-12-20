@@ -261,19 +261,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      * File-drop reveals retain the source application's focus and drag session.
      *
      * @param {Bool} [activate=true] - Whether to activate Yobo and take keyboard focus.
+     * @param {Bool} [revealUnread=true] - Whether an unread reply can replace the previous Home surface.
      * @returns {Void} No value.
      * @example
      * expand()
      */
-    private func expand(activate: Bool = true) {
+    private func expand(activate: Bool = true, revealUnread: Bool = true) {
         guard !model.expanded else { return }
         outsideClick.reset()
         if let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = frontmost }
-        if activate {
-            if model.selected == .home && model.hasUnreadAIAnswer { model.revealUnreadAIAnswer() }
-        }
-        model.expanded = true
+        model.resumeIsland(revealUnread: activate && revealUnread)
         model.hovered = false
         retarget()
         if activate {
@@ -478,7 +476,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .flagsChanged:
             detector.interval = model.doubleTapInterval
             let others = event.modifierFlags.intersection([.shift, .control, .option, .function])
-            if detector.flagsChanged(command: event.modifierFlags.contains(.command), otherModifiers: !others.isEmpty, time: event.timestamp) { toggle() }
+            if detector.flagsChanged(command: event.modifierFlags.contains(.command), otherModifiers: !others.isEmpty, time: event.timestamp) {
+                if model.expanded { collapse() }
+                else { expand(revealUnread: false) }
+            }
         case .keyDown:
             detector.keyPressed()
             if local && event.keyCode == 53 && !(panel.firstResponder is AIComposerTextView) { collapse() }

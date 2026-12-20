@@ -660,6 +660,22 @@ final class YoboModel: ObservableObject {
     }
 
     /**
+     * Resumes the panel with its existing selection and editor state.
+     *
+     * The Command shortcut preserves the last surface even when a reply arrived
+     * while hidden. A direct Home click may still open that reply.
+     *
+     * @param {Bool} revealUnread - Whether to prioritize an unread Home reply.
+     * @returns {Void} No value. Expanding restarts observation for visible music.
+     * @example
+     * model.resumeIsland(revealUnread: false)
+     */
+    func resumeIsland(revealUnread: Bool) {
+        if revealUnread && selected == .home && !aiHistoryPresented { revealUnreadAIAnswer() }
+        expanded = true
+    }
+
+    /**
      * Opens an unread reply while preserving any unfinished next question.
      *
      * A collapsed island keeps its unread state until expansion actually reveals
@@ -687,7 +703,7 @@ final class YoboModel: ObservableObject {
      * acknowledgeVisibleAIAnswer()
      */
     private func acknowledgeVisibleAIAnswer() {
-        guard expanded, selected == .home, aiAnswerPresented, !composing, !aiAnswer.isEmpty,
+        guard expanded, selected == .home, !aiHistoryPresented, aiAnswerPresented, !composing, !aiAnswer.isEmpty,
               hasUnreadAIAnswer else { return }
         hasUnreadAIAnswer = false
     }

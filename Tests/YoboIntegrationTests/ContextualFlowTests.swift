@@ -1,8 +1,44 @@
 import AppKit
 import XCTest
+import YoboCore
 @testable import Yobo
 
 final class ContextualFlowTests: XCTestCase {
+    /**
+     * Checks the first external release after an internal panel interaction.
+     *
+     * A destination window can consume the mouse-up during activation. The
+     * physical button sample must dismiss once, while a drag stays protected.
+     *
+     * @returns {Void} No value. XCTest reports missed or duplicate dismissals.
+     * @example
+     * swift test --filter testFirstOutsideReleaseAfterPanelClick
+     */
+    @MainActor func testFirstOutsideReleaseAfterPanelClick() {
+        let monitor = FileDragMonitor()
+        defer { monitor.stop(notify: false) }
+        var gesture = OutsideClickGesture()
+        var dismissals = 0
+        monitor.onRelease = {
+            if gesture.end(outside: true) { dismissals += 1 }
+        }
+        gesture.begin(outside: false, enabled: true)
+        XCTAssertFalse(gesture.end(outside: false))
+        monitor.beginPress()
+        gesture.begin(outside: true, enabled: true)
+        monitor.poll(buttonDown: true)
+        XCTAssertEqual(dismissals, 0)
+        monitor.poll(buttonDown: false)
+        XCTAssertEqual(dismissals, 1)
+        XCTAssertFalse(monitor.trackingPress)
+        XCTAssertFalse(gesture.end(outside: true))
+        monitor.beginPress()
+        gesture.begin(outside: true, enabled: true)
+        gesture.drag()
+        monitor.poll(buttonDown: false)
+        XCTAssertEqual(dismissals, 1)
+    }
+
     /**
      * Verifies that an unused drag preview restores the last task and saved state.
      *

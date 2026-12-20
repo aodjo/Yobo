@@ -122,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fileDragMonitor.onBegin = { [weak self] in self?.model.beginFileDragPreview() }
         fileDragMonitor.onEnd = { [weak self] in self?.model.endFileDragPreview() }
         fileDragMonitor.onUpdate = { [weak self] in self?.updatePointerTracking() }
+        fileDragMonitor.onRelease = { [weak self] in self?.finishOutsideClick() }
         configureScreen()
         panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Yobo"
@@ -144,6 +145,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
         installMenu()
         installMonitors()
+        let focusObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,
+                                                                    object: panel, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.trackFocusTransfer() }
+        }
+        observers.append(focusObserver)
         let displayObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.configureScreen()
@@ -285,11 +291,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /**
      * Collapses the panel while retaining every utility's contents and active timer.
      *
-     * @returns {Void} No value. The previous app receives focus if Yobo still owns it.
+     * @param {Bool} [restoreFocus=true] - Restore the previous app only for keyboard or explicit dismissal.
+     * @returns {Void} No value. Outside clicks retain their chosen destination.
      * @example
      * collapse()
      */
-    func collapse() {
+    func collapse(restoreFocus: Bool = true) {
         guard model.expanded, !suspendCollapse, !model.fileDragActive else { return }
         outsideClick.reset()
         let shouldRestore = NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
@@ -297,7 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.hovered = false
         panel.resignKey()
         retarget()
-        if shouldRestore { previousApp?.activate(options: []) }
+        if restoreFocus && shouldRestore { previousApp?.activate(options: []) }
     }
 
     /**
@@ -435,6 +442,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /**
+     * Recovers the first outside press when another window takes key status.
+     *
+     * A nonactivating panel can lose the initial mouse-down during focus transfer.
+     * Only a held outside press starts tracking. Keyboard focus changes, settings
+     * and already tracked drags must not arm a second dismissal.
+     *
+     * @returns {Void} No value. Actual dismissal waits for release.
+     * @example
+     * trackFocusTransfer()
+     */
+    private func trackFocusTransfer() {
+        guard model.expanded, !suspendCollapse, !model.dragging, !model.fileDragActive,
+              !fileDragMonitor.trackingPress, NSEvent.pressedMouseButtons & 1 != 0,
+              let canvas = panel.contentView as? IslandCanvas,
+              !canvas.containsIsland(at: NSEvent.mouseLocation) else { return }
+        if let settings = settingsController?.window, settings.isVisible,
+           settings.frame.contains(NSEvent.mouseLocation) { return }
+        outsideClick.begin(outside: true, enabled: true)
+        fileDragMonitor.beginPress()
+    }
+
+    /**
+     * Resolves a mouse-up from AppKit or the physical button monitor.
+     *
+     * The gesture consumes its pending state exactly once. A second notification
+     * for the same release cannot close a reopened panel or interrupt a drop.
+     *
+     * @returns {Void} No value. Focus remains with the clicked window.
+     * @example
+     * finishOutsideClick()
+     */
+    private func finishOutsideClick() {
+        guard let canvas = panel.contentView as? IslandCanvas,
+              outsideClick.end(outside: !canvas.containsIsland(at: NSEvent.mouseLocation)),
+              !suspendCollapse, !model.dragging else { return }
+        collapse(restoreFocus: false)
+    }
+
+    /**
      * Interprets pure Command taps, Escape, and clicks outside the island.
      *
      * @param {NSEvent} event - An observed event that will continue to its normal recipient.
@@ -445,7 +491,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      */
     private func handle(_ event: NSEvent, local: Bool) {
         if event.type == .leftMouseDown && !local { fileDragMonitor.beginPress() }
-        if event.type == .leftMouseDragged || event.type == .leftMouseUp { fileDragMonitor.poll() }
         if event.type == .keyDown && event.keyCode == 53 { fileDragMonitor.stop() }
         if local, let settings = settingsController?.window, event.window === settings {
             switch event.type {
@@ -464,15 +509,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updatePointerTracking()
         case .leftMouseDragged:
             outsideClick.drag()
+            fileDragMonitor.poll()
             updatePointerTracking()
         case .leftMouseUp:
             updatePointerTracking()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
                 if NSEvent.pressedMouseButtons & 1 == 0 { self?.model.endFileDragPreview() }
             }
-            if let canvas = panel.contentView as? IslandCanvas,
-               outsideClick.end(outside: !canvas.containsIsland(at: NSEvent.mouseLocation)),
-               !suspendCollapse && !model.dragging { collapse() }
+            if fileDragMonitor.trackingPress { fileDragMonitor.poll(buttonDown: false) }
+            else { finishOutsideClick() }
         case .flagsChanged:
             detector.interval = model.doubleTapInterval
             let others = event.modifierFlags.intersection([.shift, .control, .option, .function])
@@ -496,7 +541,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updatePointerTracking()
             if model.expanded && !suspendCollapse,
                let canvas = panel.contentView as? IslandCanvas,
-               !canvas.containsIsland(at: NSEvent.mouseLocation) { collapse() }
+               !canvas.containsIsland(at: NSEvent.mouseLocation) { collapse(restoreFocus: false) }
         default: break
         }
     }

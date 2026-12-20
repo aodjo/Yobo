@@ -6,6 +6,8 @@ final class FileDragMonitor {
     var onBegin: (() -> Void)?
     var onEnd: (() -> Void)?
     var onUpdate: (() -> Void)?
+    var onRelease: (() -> Void)?
+    var trackingPress: Bool { timer != nil }
     private var gesture = FileDragGesture()
     private let pasteboard = NSPasteboard(name: .drag)
     private var initialChangeCount = 0
@@ -39,15 +41,16 @@ final class FileDragMonitor {
      * The common-mode timer also observes release when a native drag session
      * consumes ordinary mouse-up events. Pointer routing stays current while held.
      *
-     * @returns {Void} No value; start and end callbacks are emitted at most once.
+     * @param {Bool} [buttonDown] - Physical left button state when sampling the press.
+     * @returns {Void} No value. A consumed mouse-up still resolves the press once.
      * @example
      * monitor.poll()
      */
-    func poll() {
+    func poll(buttonDown: Bool = NSEvent.pressedMouseButtons & 1 != 0) {
         guard timer != nil else { return }
         let count = pasteboard.changeCount
         let files = count != initialChangeCount && pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
-        switch gesture.sample(changeCount: count, buttonDown: NSEvent.pressedMouseButtons & 1 != 0, containsFiles: files) {
+        switch gesture.sample(changeCount: count, buttonDown: buttonDown, containsFiles: files) {
         case .began: onBegin?()
         case .ended:
             timer?.invalidate(); timer = nil
@@ -60,7 +63,11 @@ final class FileDragMonitor {
         case nil: break
         }
         if gesture.active { onUpdate?() }
-        if NSEvent.pressedMouseButtons & 1 == 0 { timer?.invalidate(); timer = nil }
+        if !buttonDown {
+            timer?.invalidate()
+            timer = nil
+            onRelease?()
+        }
     }
 
     /**

@@ -134,7 +134,7 @@ struct AIConversationTranscript: View {
                 .padding(.bottom, 4)
             }
             .coordinateSpace(name: "ai.transcript")
-            .onPreferenceChange(AITranscriptBottom.self) { bottom in following = bottom <= (model.calculation == nil ? 166 : 126) }
+            .onPreferenceChange(AITranscriptBottom.self) { bottom in following = bottom <= 166 }
             .onAppear { proxy.scrollTo("ai.bottom", anchor: .bottom) }
             .onChange(of: model.aiAnswer) { _, _ in
                 if following { proxy.scrollTo("ai.bottom", anchor: .bottom) }
@@ -143,7 +143,7 @@ struct AIConversationTranscript: View {
                 if following { proxy.scrollTo("ai.bottom", anchor: .bottom) }
             }
         }
-        .frame(height: model.calculation == nil ? 140 : 100)
+        .frame(height: 140)
         .accessibilityIdentifier("ai.transcript")
     }
 }

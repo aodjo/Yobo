@@ -84,6 +84,7 @@ final class YoboModel: ObservableObject {
     static let minimalCompactSize = CGSize(width: 48, height: 10) /** A small top-edge click target for displays without a physical notch. */
     static let compactFocusWingWidth: CGFloat = 40 /** Space beside the physical notch used only by an active focus readout. */
     static let aiConversationHeight: CGFloat = 264 /** Extra space used only by an open transcript or conversation history. */
+    static let calculationRowHeight: CGFloat = 44 /** Space below a follow-up draft for the result and its vertical margins. */
     @Published var expanded = false {
         didSet {
             acknowledgeVisibleAIAnswer()
@@ -109,7 +110,11 @@ final class YoboModel: ObservableObject {
             calculation = InstantCalculation.parse(aiDraft, target: targetCurrency)
         }
     }
-    @Published private(set) var calculation: InstantCalculation?
+    @Published private(set) var calculation: InstantCalculation? {
+        didSet {
+            if (oldValue == nil) != (calculation == nil) { onResize?() }
+        }
+    }
     @Published var targetCurrency: String {
         didSet {
             defaults.set(targetCurrency, forKey: "targetCurrency")
@@ -171,14 +176,21 @@ final class YoboModel: ObservableObject {
     private var accessedURLs: [URL] = []
     private var fileDragReturnState: (utility: Utility, expanded: Bool, homeMusic: Bool)?
 
+    var homeHeight: CGFloat {
+        if aiHistoryPresented { return Self.aiConversationHeight }
+        if homeShowsMusic { return Utility.music.height }
+        let base = aiThreadVisible ? Self.aiConversationHeight : Utility.home.height
+        guard (composing || aiAnswerPresented), calculation != nil else { return base }
+        return base + (aiThreadVisible ? Self.calculationRowHeight : 12)
+    }
     var expandedSize: CGSize {
-        let homeHeight = aiHistoryPresented || aiThreadVisible ? Self.aiConversationHeight : homeShowsMusic ? Utility.music.height : Utility.home.height
         return CGSize(width: 600, height: (selected == .home ? homeHeight : selected.height) + (navigationRevealed ? Self.navigationRevealHeight : 0))
     }
     var aiMessages: [AIMessage] { aiConversations.first(where: { $0.id == activeAIConversationID })?.messages ?? [] }
     var aiThreadVisible: Bool { !aiHistoryPresented && (composing || aiAnswerPresented) && (!aiMessages.isEmpty || isAskingAI || aiError != nil) }
     var aiEditorTop: CGFloat { selected == .home && aiThreadVisible ? 192 : 50 }
     var aiEditorHeight: CGFloat { selected == .home && (aiThreadVisible || calculation != nil) ? 40 : 78 }
+    var calculationTop: CGFloat { aiEditorTop + aiEditorHeight + 8 }
     /**
      * Keeps the idle surface at the physical notch size without decorative wings.
      *

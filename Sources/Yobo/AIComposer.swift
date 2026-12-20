@@ -22,11 +22,11 @@ struct AIComposerHome: View {
             if !model.aiHistoryPresented, engaged, let calculation = model.calculation {
                 CalculationTip(calculation: calculation)
                     .padding(.horizontal, model.aiThreadVisible ? 8 : 0)
-                    .padding(.top, model.aiThreadVisible ? 150 : 94)
+                    .padding(.top, model.calculationTop)
                     .transition(.opacity)
             }
         }
-        .frame(height: model.aiHistoryPresented || model.aiThreadVisible ? YoboModel.aiConversationHeight : Utility.home.height)
+        .frame(height: model.homeHeight)
         .accessibilityLabel(engaged ? "Yobo AI" : "Yobo 홈")
     }
 }

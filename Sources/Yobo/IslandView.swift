@@ -171,7 +171,8 @@ struct IslandView: View {
                 }
             }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, model.aiThreadVisible ? 35 : 27)
+                .padding(.leading, model.aiThreadVisible ? 22 : 27)
+                .padding(.trailing, 27)
                 .padding(.top, model.aiEditorTop)
                 .allowsHitTesting(model.expanded && model.selected == .home && !model.aiHistoryPresented && (model.composing || model.aiAnswerPresented))
                 .accessibilityHidden(!model.expanded || model.selected != .home || model.aiHistoryPresented || !(model.composing || model.aiAnswerPresented))

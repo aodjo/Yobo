@@ -43,7 +43,9 @@ struct CalculationTip: View {
             }
         }
         .font(.system(size: 16, weight: .medium))
-        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+        .lineLimit(1)
+        .frame(maxWidth: 270, minHeight: 28, alignment: .trailing)
+        .layoutPriority(1)
         .task(id: calculation) {
             copied = nil
             failed = false

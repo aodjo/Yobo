@@ -136,21 +136,28 @@ struct IslandView: View {
                 .frame(width: model.expandedSize.width, alignment: .top)
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            AIComposerEditor(text: $model.aiDraft,
-                             presented: model.selected == .home && !model.aiHistoryPresented && (model.composing || model.aiAnswerPresented),
-                             wantsFocus: model.expanded && model.selected != .notes && !model.fileDragActive && !model.aiHistoryPresented,
-                             onBegin: model.beginComposing,
-                             onDismiss: {
-                                 if model.aiHistoryPresented { model.aiHistoryPresented = false }
-                                 else if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.endComposing() }
-                                 else { model.onToggle?() }
-                             },
-                             onSubmit: {
-                                 if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.submitAIQuestion() }
-                                 else if !model.isAskingAI && !model.aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { model.beginComposing() }
-                             },
-                             onEmptyBackspace: model.finishEmptyDraft)
-                .frame(height: model.aiEditorHeight)
+            HStack(alignment: .top, spacing: 12) {
+                AIComposerEditor(text: $model.aiDraft,
+                                 presented: model.selected == .home && !model.aiHistoryPresented && (model.composing || model.aiAnswerPresented),
+                                 wantsFocus: model.expanded && model.selected != .notes && !model.fileDragActive && !model.aiHistoryPresented,
+                                 onBegin: model.beginComposing,
+                                 onDismiss: {
+                                     if model.aiHistoryPresented { model.aiHistoryPresented = false }
+                                     else if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.endComposing() }
+                                     else { model.onToggle?() }
+                                 },
+                                 onSubmit: {
+                                     if model.selected == .home && (model.composing || model.aiAnswerPresented) { model.submitAIQuestion() }
+                                     else if !model.isAskingAI && !model.aiDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { model.beginComposing() }
+                                 },
+                                 onEmptyBackspace: model.finishEmptyDraft)
+                    .frame(height: model.aiEditorHeight)
+                if model.selected == .home, !model.aiHistoryPresented,
+                   model.composing || model.aiAnswerPresented, let calculation = model.calculation {
+                    CalculationTip(calculation: calculation)
+                        .transition(.opacity)
+                }
+            }
                 .padding(.horizontal, model.aiThreadVisible ? 35 : 27)
                 .padding(.top, model.aiEditorTop)
                 .allowsHitTesting(model.expanded && model.selected == .home && !model.aiHistoryPresented && (model.composing || model.aiAnswerPresented))

@@ -369,7 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func positionCanvas() {
         guard let screen, let panel else { return }
         let canvasSize = CGSize(width: max(model.expandedSize.width, model.compactPresentationSize.width) + 24,
-                                height: max(Utility.allCases.map(\.height).max() ?? 0, YoboModel.aiConversationHeight + YoboModel.calculationRowHeight) + YoboModel.navigationRevealHeight + 24)
+                                height: max(Utility.allCases.map(\.height).max() ?? 0, YoboModel.aiConversationHeight) + YoboModel.navigationRevealHeight + 24)
         panel.setFrame(NSRect(x: screen.frame.midX - canvasSize.width / 2,
                               y: screen.frame.maxY - canvasSize.height,
                               width: canvasSize.width, height: canvasSize.height), display: false)

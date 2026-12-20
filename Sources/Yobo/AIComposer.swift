@@ -19,12 +19,6 @@ struct AIComposerHome: View {
             } else if model.aiThreadVisible {
                 AIConversationTranscript(model: model).padding(.top, 44)
             }
-            if !model.aiHistoryPresented, engaged, let calculation = model.calculation {
-                CalculationTip(calculation: calculation)
-                    .padding(.horizontal, model.aiThreadVisible ? 8 : 0)
-                    .padding(.top, model.calculationTop)
-                    .transition(.opacity)
-            }
         }
         .frame(height: model.homeHeight)
         .accessibilityLabel(engaged ? "Yobo AI" : "Yobo 홈")

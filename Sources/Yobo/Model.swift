@@ -83,7 +83,11 @@ final class YoboModel: ObservableObject {
     static let navigationRevealHeight: CGFloat = 32 /** Additional bottom space revealed for the horizontal utility icons. */
     static let minimalCompactSize = CGSize(width: 48, height: 10) /** A small top-edge click target for displays without a physical notch. */
     static let compactFocusWingWidth: CGFloat = 40 /** Space beside the physical notch used only by an active focus readout. */
-    static let aiConversationHeight: CGFloat = 264 /** Extra space used only by an open transcript or conversation history. */
+    static let aiConversationHeight: CGFloat = 264 /** Maximum thread height before scrolling, also used by history. */
+    static let aiTranscriptTop: CGFloat = 44
+    private static let aiTranscriptMinimum: CGFloat = 84 /** Keeps short replies clear of the follow-up field. */
+    private static let aiTranscriptMaximum: CGFloat = 140
+    @Published private(set) var aiTranscriptHeight = YoboModel.aiTranscriptMinimum
     @Published var expanded = false {
         didSet {
             acknowledgeVisibleAIAnswer()
@@ -174,15 +178,34 @@ final class YoboModel: ObservableObject {
     var homeHeight: CGFloat {
         if aiHistoryPresented { return Self.aiConversationHeight }
         if homeShowsMusic { return Utility.music.height }
-        return aiThreadVisible ? Self.aiConversationHeight : Utility.home.height
+        return aiThreadVisible ? Self.aiConversationHeight - Self.aiTranscriptMaximum + aiTranscriptHeight : Utility.home.height
     }
     var expandedSize: CGSize {
         return CGSize(width: 600, height: (selected == .home ? homeHeight : selected.height) + (navigationRevealed ? Self.navigationRevealHeight : 0))
     }
     var aiMessages: [AIMessage] { aiConversations.first(where: { $0.id == activeAIConversationID })?.messages ?? [] }
     var aiThreadVisible: Bool { !aiHistoryPresented && (composing || aiAnswerPresented) && (!aiMessages.isEmpty || isAskingAI || aiError != nil) }
-    var aiEditorTop: CGFloat { selected == .home && aiThreadVisible ? 192 : 50 }
+    var aiEditorTop: CGFloat { selected == .home && aiThreadVisible ? Self.aiTranscriptTop + aiTranscriptHeight + 8 : 50 }
     var aiEditorHeight: CGFloat { selected == .home && aiThreadVisible ? 40 : 78 }
+
+    /**
+     * Fits the conversation to the rendered messages.
+     *
+     * Only changes within the visible range retarget the island spring. Once
+     * the transcript fills its viewport, longer replies scroll in place.
+     *
+     * @param {CGFloat} height - Natural content height including bottom padding.
+     * @returns {Void} No value.
+     * @example
+     * model.fitAITranscript(to: 110)
+     */
+    func fitAITranscript(to height: CGFloat) {
+        let target = min(Self.aiTranscriptMaximum, max(Self.aiTranscriptMinimum, ceil(height)))
+        guard target != aiTranscriptHeight else { return }
+        aiTranscriptHeight = target
+        if selected == .home && aiThreadVisible { onResize?() }
+    }
+
     /**
      * Keeps the idle surface at the physical notch size without decorative wings.
      *

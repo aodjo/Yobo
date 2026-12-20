@@ -132,9 +132,15 @@ struct AIConversationTranscript: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    let reduce = model.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                    withAnimation(reduce ? nil : .smooth(duration: 0.2)) {
+                        model.fitAITranscript(to: height)
+                    }
+                }
             }
             .coordinateSpace(name: "ai.transcript")
-            .onPreferenceChange(AITranscriptBottom.self) { bottom in following = bottom <= 166 }
+            .onPreferenceChange(AITranscriptBottom.self) { bottom in following = bottom <= model.aiTranscriptHeight + 26 }
             .onAppear { proxy.scrollTo("ai.bottom", anchor: .bottom) }
             .onChange(of: model.aiAnswer) { _, _ in
                 if following { proxy.scrollTo("ai.bottom", anchor: .bottom) }
@@ -143,7 +149,7 @@ struct AIConversationTranscript: View {
                 if following { proxy.scrollTo("ai.bottom", anchor: .bottom) }
             }
         }
-        .frame(height: 140)
+        .frame(height: model.aiTranscriptHeight)
         .accessibilityIdentifier("ai.transcript")
     }
 }

@@ -17,7 +17,7 @@ struct AIComposerHome: View {
             if model.aiHistoryPresented {
                 AIConversationHistory(model: model).padding(.top, 44)
             } else if model.aiThreadVisible {
-                AIConversationTranscript(model: model).padding(.top, 44)
+                AIConversationTranscript(model: model).padding(.top, YoboModel.aiTranscriptTop)
             }
         }
         .frame(height: model.homeHeight)

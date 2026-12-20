@@ -97,6 +97,14 @@ final class AIConversationTests: XCTestCase {
         XCTAssertEqual(model.aiConversations.first?.title, "첫 대화")
         XCTAssertLessThanOrEqual(model.aiEditorTop + model.aiEditorHeight, model.expandedSize.height - 32,
                                  "The bottom navigation hover region must not cover the follow-up editor.")
+        model.fitAITranscript(to: 54)
+        XCTAssertEqual(model.homeHeight, 208)
+        XCTAssertEqual(model.aiEditorTop, 136)
+        model.fitAITranscript(to: 110)
+        XCTAssertEqual(model.homeHeight, 234)
+        model.fitAITranscript(to: 900)
+        XCTAssertEqual(model.homeHeight, 264)
+        XCTAssertEqual(model.aiEditorTop, 192)
         model.startNewAIConversation()
         XCTAssertTrue(model.aiMessages.isEmpty)
         model.aiDraft = "다른 대화"

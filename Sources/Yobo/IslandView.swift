@@ -51,6 +51,7 @@ struct YoboMark: View {
 
 struct IslandView: View {
     @ObservedObject var model: YoboModel
+    @ObservedObject private var approval = ComputerApproval.shared
     @State private var contentVisible = false
 
     var body: some View {
@@ -59,6 +60,9 @@ struct IslandView: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .overlay(alignment: .top) {
                     expandedContent
+                        .overlay {
+                            if model.isAskingAI && !model.fileDragActive { ComputerApprovalView() }
+                        }
                         .frame(width: model.expandedSize.width, height: geometry.size.height, alignment: .top)
                         .opacity(contentVisible ? 1 : 0)
                         .offset(y: contentVisible ? 0 : -7)
@@ -97,14 +101,16 @@ struct IslandView: View {
         }
     }
 
+    private var awaitingApproval: Bool { model.isAskingAI && approval.pending != nil }
+
     private var compactContent: some View {
         Button { model.onToggle?() } label: {
             ZStack(alignment: .top) {
                 Color.clear
-                if model.focus.running || model.focus.completed {
+                if awaitingApproval || model.focus.running || model.focus.completed {
                     HStack(spacing: 0) {
                         Spacer(minLength: model.notchWidth > 0 ? model.notchWidth + YoboModel.compactFocusWingWidth : 0)
-                        Text(model.focus.completed ? "✓" : model.timeLabel)
+                        Text(awaitingApproval ? "승인" : model.focus.completed ? "✓" : model.timeLabel)
                             .font(.system(size: 10, weight: .medium, design: .monospaced))
                             .foregroundStyle(Palette.accent).fixedSize()
                             .frame(width: model.notchWidth > 0 ? YoboModel.compactFocusWingWidth : nil,
@@ -118,7 +124,8 @@ struct IslandView: View {
             .contentShape(IslandShape())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(model.hasUnreadAIAnswer ? "새 AI 답변 열기" : "Yobo 열기")
+        .accessibilityLabel(awaitingApproval ? "컴퓨터 사용 승인 확인" : model.hasUnreadAIAnswer ? "새 AI 답변 열기" : "Yobo 열기")
+        .onChange(of: awaitingApproval) { _, _ in model.onResize?() }
     }
 
     private var inlineCalculation: InstantCalculation? {
@@ -152,7 +159,7 @@ struct IslandView: View {
             HStack(alignment: .top, spacing: 2) {
                 AIComposerEditor(text: $model.aiDraft,
                                  presented: model.selected == .home && !model.aiHistoryPresented && (model.composing || model.aiAnswerPresented),
-                                 wantsFocus: model.expanded && model.selected != .notes && !model.fileDragActive && !model.aiHistoryPresented,
+                                 wantsFocus: model.expanded && !awaitingApproval && model.selected != .notes && !model.fileDragActive && !model.aiHistoryPresented,
                                  onBegin: model.beginComposing,
                                  onDismiss: {
                                      if model.aiHistoryPresented { model.aiHistoryPresented = false }

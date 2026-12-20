@@ -218,7 +218,7 @@ final class YoboModel: ObservableObject {
      * let size = model.compactPresentationSize
      */
     var compactPresentationSize: CGSize {
-        guard focus.running || focus.completed else { return compactSize }
+        guard focus.running || focus.completed || (isAskingAI && ComputerApproval.shared.pending != nil) else { return compactSize }
         return CGSize(width: notchWidth > 0 ? max(compactSize.width, notchWidth + Self.compactFocusWingWidth * 2) : max(compactSize.width, 56),
                       height: notchWidth > 0 ? compactSize.height : max(compactSize.height, 24))
     }

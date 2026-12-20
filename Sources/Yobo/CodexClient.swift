@@ -89,7 +89,7 @@ struct CodexClient: AIResponding {
     /**
      * Runs a cancellable, temporary Codex question without blocking the UI.
      *
-     * The invocation uses the CLI's login and default model. Tools, project
+     * The invocation uses the CLI's login and default model. Project
      * instructions, and persistent Codex sessions are disabled for this chat.
      *
      * @async
@@ -106,7 +106,7 @@ struct CodexClient: AIResponding {
     /**
      * Streams real answer snapshots through the local Codex app-server protocol.
      *
-     * Each request uses a temporary, tool-free thread and the existing CLI login.
+     * Each request uses a temporary thread with search and approved Mac actions and the existing CLI login.
      * Updates contain only assistant message text; reasoning and tool events are
      * never exposed as answers. Cancellation terminates this request's process.
      *

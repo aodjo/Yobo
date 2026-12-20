@@ -4,6 +4,51 @@ import XCTest
 
 final class CodexStreamTests: XCTestCase {
     /**
+     * Verifies that a rejected preview cannot authorize another action.
+     *
+     * The worker must stop before launching an app. Cancellation must also
+     * remove the pending preview without waiting for a button click.
+     *
+     * @async
+     * @returns {Void} No value. XCTest reports leaked or stale approvals.
+     * @throws {Error} A preview does not arrive or the transport fails.
+     * @example
+     * swift test --filter testComputerApprovalDenialAndCancellation
+     */
+    @MainActor func testComputerApprovalDenialAndCancellation() async throws {
+        let approval = ComputerApproval.shared
+        for cancel in [false, true] {
+            let worker = Task.detached {
+                let tool = ComputerTool()
+                let args: [String: Any] = ["action": "open", "bundleID": "com.apple.finder", "element": 0, "text": ""]
+                let result = try tool.call(args, check: { try Task.checkCancellation() })
+                guard result["success"] as? Bool == false else { return false }
+                let retry = try tool.call(args, check: { throw CancellationError() })
+                return retry["success"] as? Bool == false
+            }
+            defer { worker.cancel() }
+            for _ in 0..<100 where approval.pending == nil {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let request = try XCTUnwrap(approval.pending)
+            if cancel {
+                worker.cancel()
+                do {
+                    _ = try await worker.value
+                    XCTFail("Cancelled approval returned a result")
+                } catch is CancellationError {}
+            } else {
+                approval.resolve(request, allow: false)
+                approval.resolve(request, allow: true)
+                let blocked = try await worker.value
+                XCTAssertTrue(blocked)
+            }
+            XCTAssertFalse(request.allowed)
+            XCTAssertNil(approval.pending)
+        }
+    }
+
+    /**
      * Verifies fragmented UTF-8 JSONL, real early updates, and final reconciliation.
      *
      * Reasoning events must never appear in answer snapshots. A completed item
@@ -90,13 +135,20 @@ final class CodexStreamTests: XCTestCase {
         let script = #"""
         #!/usr/bin/env python3
         import json, sys, time
-        assert 'mcp_servers={}' in sys.argv and 'stdio://' in sys.argv
+        assert 'mcp_servers={}' in sys.argv and 'stdio://' in sys.argv and '--search' in sys.argv
         for line in sys.stdin:
             message = json.loads(line)
             identifier = message.get('id')
-            if identifier == 0:
+            if identifier == 'tool-test':
+                assert not message['result']['success']
+                assert message['result']['contentItems'][0]['text'] == 'Open the app first.'
+                print(json.dumps({'method': 'turn/completed', 'params': dict(prefix, turn={'status': 'completed'})}), flush=True)
+            elif identifier == 0:
+                assert message['params']['capabilities']['experimentalApi']
                 print(json.dumps({'id': 0, 'result': {}}), flush=True)
             elif identifier == 1:
+                assert message['params']['config']['web_search'] == 'live'
+                assert message['params']['dynamicTools'][0]['name'] == 'yobo_computer'
                 assert message['params']['ephemeral'] and message['params']['approvalPolicy'] == 'never'
                 print(json.dumps({'id': 1, 'result': {'thread': {'id': 'fixture-thread'}}}), flush=True)
             elif identifier == 2:
@@ -117,7 +169,8 @@ final class CodexStreamTests: XCTestCase {
                 else:
                     print(json.dumps({'method': 'item/agentMessage/delta', 'params': dict(prefix, itemId='answer', delta='하세요')}), flush=True)
                     print(json.dumps({'method': 'item/completed', 'params': dict(prefix, item={'type': 'agentMessage', 'id': 'answer', 'text': '안녕하세요.'})}), flush=True)
-                    print(json.dumps({'method': 'turn/completed', 'params': dict(prefix, turn={'status': 'completed'})}), flush=True)
+                    arguments = {'action': 'inspect', 'bundleID': 'dev.yobo.fixture.nonexistent', 'element': 0, 'text': ''}
+                    print(json.dumps({'id': 'tool-test', 'method': 'item/tool/call', 'params': dict(prefix, tool='yobo_computer', arguments=arguments)}), flush=True)
         """#
         let executable = directory.appendingPathComponent("codex")
         try Data(script.utf8).write(to: executable)

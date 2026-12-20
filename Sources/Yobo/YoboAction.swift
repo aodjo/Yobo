@@ -68,7 +68,7 @@ enum YoboAction: Sendable {
         switch self {
         case .spotify(let request):
             return [.play, .another].contains(request.action) ? "Spotify에서 곡 찾는 중" : "Spotify 재생 상태 확인 중"
-        case .calendar: return "캘린더 승인 대기 중"
+        case .calendar(let request): return request.title == nil ? "캘린더 조회 중" : "캘린더 일정 추가 중"
         case .append: return "Quick Note에 추가 중"
         case .open, .settings: return "화면 여는 중"
         case .timer(.status, _): return "타이머 확인 중"
@@ -137,7 +137,7 @@ extension YoboModel {
                 await music.refresh()
             }
             return result
-        case .calendar(let request): return try await request.run(provider: provider)
+        case .calendar(let request): return try await request.run(provider: provider, model: self)
         case let .timer(command, seconds): return controlFocus(command, seconds: seconds)
         case .settings:
             guard let onOpenSettings else { return nil }

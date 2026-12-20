@@ -161,6 +161,23 @@ struct SettingsView: View {
                 sectionTitle("OpenAI 호환 API · Chat Completions")
                 settingsGroup { APISettings(model: model).padding(16) }
             }
+            if !model.calendarGrants.isEmpty {
+                sectionTitle("Apple 캘린더 · 계속 허용")
+                settingsGroup {
+                    ForEach(model.calendarGrants, id: \.self) { grant in
+                        HStack(spacing: 12) {
+                            Text(grant.createsEvents ? "일정 추가" : "일정 조회")
+                            Text(grant.provider)
+                                .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                .help(grant.provider)
+                            Spacer()
+                            Button("허용 해제") { model.calendarGrants.removeAll { $0 == grant } }
+                                .controlSize(.small)
+                        }
+                        .padding(16)
+                    }
+                }
+            }
         }
     }
 

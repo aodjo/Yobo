@@ -106,6 +106,10 @@ final class YoboActionTests: XCTestCase {
      * swift test --filter testCalendarPreview
      */
     @MainActor func testCalendarPreview() async throws {
+        let suite = "Yobo.preview.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
         var args: [String: Any] = ["action": "create", "title": "회의", "start": "2026-12-22T17:00",
                                    "end": "2026-12-22T18:00", "allDay": false]
         for change in [["action": "delete"], ["end": "2026-12-22T16:59"], ["end": "2027-02-01T17:00"],
@@ -120,7 +124,7 @@ final class YoboActionTests: XCTestCase {
         for create in [true, false] {
             if !create { args["action"] = "list"; args["title"] = ""; args["allDay"] = false }
             let request = try XCTUnwrap(CalendarRequest(arguments: args))
-            let task = Task { try await request.run(provider: "API") }
+            let task = Task { try await request.authorize(provider: "API", model: model) }
             defer { task.cancel() }
             for _ in 0..<100 where approval.pending == nil { try await Task.sleep(for: .milliseconds(5)) }
             let preview = try XCTUnwrap(approval.pending)
@@ -129,8 +133,69 @@ final class YoboActionTests: XCTestCase {
             do { _ = try await task.value; XCTFail("Unapproved operation") }
             catch { XCTAssertTrue(create ? error is AgentError : error is CancellationError) }
             XCTAssertNil(approval.pending)
+            XCTAssertTrue(model.calendarGrants.isEmpty)
         }
     }
+
+    /**
+     * Verifies one-time and persistent choices without accessing EventKit.
+     *
+     * Restarts preserve only remembered approvals. A new endpoint, a different
+     * operation or revocation requires a fresh decision.
+     *
+     * @async
+     * @returns {Void} XCTest reports missing prompts or unexpected permission reuse.
+     * @throws {Error} Approval or test setup failed.
+     * @example
+     * swift test --filter testCalendarPermissionScope
+     */
+    @MainActor func testCalendarPermissionScope() async throws {
+        let suite = "Yobo.grants.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+        defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
+        model.agent = .api
+        model.apiConfiguration.address = "https://example.org/v1"
+        let provider = model.calendarProvider
+        let args: [String: Any] = ["action": "list", "title": "", "start": "2026-12-22T17:00",
+                                   "end": "2026-12-22T18:00", "allDay": false]
+        let read = try XCTUnwrap(CalendarRequest(arguments: args))
+        let create = try XCTUnwrap(CalendarRequest(arguments: args.merging(["action": "create", "title": "회의"]) { _, new in new }))
+        let approval = ComputerApproval.shared
+        for remember in [false, true] {
+            let task = Task { try await read.authorize(provider: provider, model: model) }
+            defer { task.cancel() }
+            for _ in 0..<100 where approval.pending == nil { try await Task.sleep(for: .milliseconds(5)) }
+            let preview = try XCTUnwrap(approval.pending)
+            XCTAssertTrue(preview.allowsPersistence)
+            approval.resolve(preview, allow: true, remember: remember)
+            try await task.value
+            XCTAssertEqual(model.calendarGrants.count, remember ? 1 : 0)
+        }
+        let restored = YoboModel(defaults: defaults, musicStore: isolatedMusicStore())
+        defer { restored.shutdown() }
+        XCTAssertEqual(restored.calendarGrants, model.calendarGrants)
+        let saved = Task { try await read.authorize(provider: provider, model: restored) }
+        try await Task.sleep(for: .milliseconds(30))
+        if let unexpected = approval.pending { approval.resolve(unexpected, allow: false) }
+        try await saved.value
+        restored.apiConfiguration.address = "https://another.example.org/v1"
+        for (request, recipient) in [(create, provider), (read, restored.calendarProvider), (read, "Codex"), (read, provider)] {
+            if request.title == nil && recipient == provider { restored.calendarGrants.removeAll() }
+            let task = Task { try await request.authorize(provider: recipient, model: restored) }
+            defer { task.cancel() }
+            for _ in 0..<100 where approval.pending == nil { try await Task.sleep(for: .milliseconds(5)) }
+            let preview = try XCTUnwrap(approval.pending)
+            approval.resolve(preview, allow: true)
+            try await task.value
+        }
+        XCTAssertTrue(restored.calendarGrants.isEmpty)
+        let mac = ComputerApproval.Request(title: "Finder", detail: "Open")
+        approval.pending = mac
+        approval.resolve(mac, allow: true, remember: true)
+        XCTAssertFalse(mac.remembered)
+    }
+
 }
 
 private struct ToolFixture: AIResponding {

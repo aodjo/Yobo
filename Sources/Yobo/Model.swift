@@ -176,6 +176,13 @@ final class YoboModel: ObservableObject {
     var onOpenSettings: (() -> Void)?
     var onSuspendCollapse: ((Bool) -> Void)?
     private let defaults: UserDefaults
+    @Published var calendarGrants: [CalendarGrant] {
+        didSet { defaults.set(try? JSONEncoder().encode(calendarGrants), forKey: "calendarGrants") }
+    }
+    var calendarProvider: String {
+        guard agent == .api, let endpoint = try? apiConfiguration.endpoint() else { return agent.rawValue }
+        return "API · " + endpoint.absoluteString
+    }
     @Published var agent: AgentProvider {
         didSet { defaults.set(agent.rawValue, forKey: "agentProvider") }
     }
@@ -195,7 +202,7 @@ final class YoboModel: ObservableObject {
      */
     private func aiClient(for requestID: UUID) -> any AIResponding {
         if let injectedClient { return injectedClient }
-        let provider = agent.rawValue
+        let provider = calendarProvider
         let handle: YoboHandler = { [weak self] action in
             guard let self, self.aiRequestID == requestID, self.isAskingAI, !Task.isCancelled,
                   self.aiToolReceipt == nil || action.isReadOnly else { return nil }
@@ -298,6 +305,9 @@ final class YoboModel: ObservableObject {
         self.music = musicStore ?? MusicStore()
         self.defaults = defaults
         injectedClient = aiClient
+        calendarGrants = defaults.data(forKey: "calendarGrants").flatMap {
+            try? JSONDecoder().decode([CalendarGrant].self, from: $0)
+        } ?? []
         agent = AgentProvider(rawValue: defaults.string(forKey: "agentProvider") ?? "") ?? .codex
         apiConfiguration = defaults.data(forKey: "agentAPI").flatMap { try? JSONDecoder().decode(APIConfiguration.self, from: $0) } ?? APIConfiguration()
         selected = Utility(rawValue: defaults.string(forKey: "selectedUtility") ?? "") ?? .home

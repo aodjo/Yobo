@@ -207,6 +207,8 @@ final class ComputerApproval: ObservableObject {
         let title: String
         let detail: String
         let completed = DispatchSemaphore(value: 0)
+        let allowsPersistence: Bool
+        var remembered = false
         var allowed = false
 
         /**
@@ -214,10 +216,12 @@ final class ComputerApproval: ObservableObject {
          *
          * @param {String} title - The app and requested action.
          * @param {String} detail - Exact information to review.
+         * @param {Bool} [allowsPersistence=false] - Enables the calendar-only persistent choice.
          * @example
          * let request = Request(title: "Finder", detail: "Open")
          */
-        init(title: String, detail: String) {
+        init(title: String, detail: String, allowsPersistence: Bool = false) {
+            self.allowsPersistence = allowsPersistence
             self.title = title
             self.detail = detail
         }
@@ -227,15 +231,17 @@ final class ComputerApproval: ObservableObject {
      * Resolves only the visible request, ignoring stale approval clicks.
      *
      * @param {Request} request - The preview the user actually saw.
-     * @param {Bool} allow - Whether to authorize this single operation.
+     * @param {Bool} allow - Whether to authorize this operation.
+     * @param {Bool} [remember=false] - Persist only eligible approvals, never denials.
      * @returns {Void} No value. The transport worker resumes.
      * @example
      * approval.resolve(request, allow: false)
      */
-    func resolve(_ request: Request, allow: Bool) {
+    func resolve(_ request: Request, allow: Bool, remember: Bool = false) {
         guard pending === request else { return }
-        pending = nil
         request.allowed = allow
+        request.remembered = allow && remember && request.allowsPersistence
+        pending = nil
         request.completed.signal()
     }
 }
@@ -254,9 +260,12 @@ struct ComputerApprovalView: View {
                 .id(ObjectIdentifier(request))
                 HStack {
                     Spacer()
-                    Button("거절") { approval.resolve(request, allow: false) }
+                    Button(request.allowsPersistence ? "취소" : "거절") { approval.resolve(request, allow: false) }
                     Button("한 번 허용") { approval.resolve(request, allow: true) }
                         .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(.black)
+                    if request.allowsPersistence {
+                        Button("계속 허용") { approval.resolve(request, allow: true, remember: true) }
+                    }
                 }
                 .controlSize(.small)
             }

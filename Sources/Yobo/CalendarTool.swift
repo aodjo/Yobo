@@ -1,6 +1,11 @@
 import EventKit
 import Foundation
 
+struct CalendarGrant: Codable, Hashable {
+    let provider: String
+    let createsEvents: Bool
+}
+
 struct CalendarRequest: Sendable {
     let title: String?
     let start: Date
@@ -69,30 +74,52 @@ struct CalendarRequest: Sendable {
     }
 
     /**
-     * Previews the exact write or disclosure before accessing EventKit.
-     *
-     * Cancelling the turn removes only its own approval. Calendar contents are
-     * never inspected while the preview is pending.
+     * Accesses EventKit only after checking the scoped Yobo permission.
      *
      * @async
-     * @param {String} provider - The recipient of the result.
+     * @param {String} provider - The recipient captured at submission.
+     * @param {YoboModel} model - The preferences owner for this turn.
      * @returns {String} A verified event receipt or a limited schedule summary.
      * @throws {Error} Approval, cancellation or calendar access failed.
      * @example
-     * let result = try await request.run(provider: "Codex")
+     * let result = try await request.run(provider: "Codex", model: model)
      */
-    @MainActor func run(provider: String) async throws -> String {
+    @MainActor func run(provider: String, model: YoboModel) async throws -> String {
+        try await authorize(provider: provider, model: model)
+        return try await execute()
+    }
+
+    /**
+     * Applies a saved choice or previews one calendar operation.
+     *
+     * The recipient and operation must both match. Closing a pending turn
+     * cannot grant permission. macOS authorization remains independent.
+     *
+     * @async
+     * @param {String} provider - The provider or exact API endpoint.
+     * @param {YoboModel} model - The preferences owner for this turn.
+     * @returns {Void} Returns only after approval.
+     * @throws {Error} The request was declined, interrupted or cancelled.
+     * @example
+     * try await request.authorize(provider: "Codex", model: model)
+     */
+    @MainActor func authorize(provider: String, model: YoboModel) async throws {
+        try Task.checkCancellation()
+        let grant = CalendarGrant(provider: provider, createsEvents: title != nil)
+        guard !model.calendarGrants.contains(grant) else { return }
         let approval = ComputerApproval.shared
         guard approval.pending == nil else { throw AgentError("다른 작업의 승인을 기다리고 있어요.") }
         let detail = title.map { "\($0)\n\(interval)\n기본 캘린더에 추가" }
             ?? "\(interval)\n일정 제목과 시간을 \(provider)에 보내요. 최대 30개까지 조회해요."
-        let preview = ComputerApproval.Request(title: title == nil ? "Apple 캘린더 조회" : "Apple 캘린더에 추가", detail: detail)
+        let operation = title == nil ? "일정 조회" : "일정 추가"
+        let preview = ComputerApproval.Request(title: "Apple 캘린더 · \(operation) · \(provider)",
+                                               detail: detail, allowsPersistence: true)
         approval.pending = preview
         defer { if approval.pending === preview { approval.resolve(preview, allow: false) } }
         while approval.pending === preview { try await Task.sleep(for: .milliseconds(80)) }
         try Task.checkCancellation()
         guard preview.allowed else { throw AgentError("캘린더 요청을 취소했어요.") }
-        return try await execute()
+        if preview.remembered { model.calendarGrants.append(grant) }
     }
 
     /**

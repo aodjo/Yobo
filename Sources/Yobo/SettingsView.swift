@@ -233,6 +233,10 @@ struct SettingsView: View {
                     .padding(16)
                 }
             }
+            VStack(alignment: .leading, spacing: 8) {
+                sectionTitle("업데이트")
+                settingsGroup { UpdateSettingsRow(updates: model.updates) }
+            }
         }
     }
 

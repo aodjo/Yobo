@@ -80,6 +80,7 @@ struct FileReference: Identifiable, Codable {
 @MainActor
 final class YoboModel: ObservableObject {
     let music: MusicStore
+    let updates: AppUpdates
     static let navigationRevealHeight: CGFloat = 32 /** Additional bottom space revealed for the horizontal utility icons. */
     static let minimalCompactSize = CGSize(width: 48, height: 10) /** A small top-edge click target for displays without a physical notch. */
     static let compactFocusWingWidth: CGFloat = 40 /** Space beside the physical notch used only by an active focus readout. */
@@ -334,6 +335,7 @@ final class YoboModel: ObservableObject {
      * let model = YoboModel()
      */
     init(defaults: UserDefaults = .standard, aiClient: (any AIResponding)? = nil, musicStore: MusicStore? = nil) {
+        updates = AppUpdates(defaults: defaults)
         self.music = musicStore ?? MusicStore()
         self.defaults = defaults
         injectedClient = aiClient
@@ -386,6 +388,7 @@ final class YoboModel: ObservableObject {
      * model.shutdown()
      */
     func shutdown() {
+        updates.stop()
         music.stop()
         if isAskingAI && aiDraft.isEmpty && aiToolReceipt == nil { aiDraft = aiQuestion }
         aiRequestID = nil

@@ -145,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         positionCanvas()
         applyFrame()
         panel.orderFrontRegardless()
+        model.updates.start()
         installMenu()
         installMonitors()
         let focusObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,

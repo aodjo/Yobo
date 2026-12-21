@@ -90,7 +90,7 @@ final class CLIStreamInvocation: @unchecked Sendable {
             }
             return try readClaude(output.fileHandleForReading, onUpdate: onUpdate, onActivity: onActivity)
         }
-        try send(["id": 0, "method": "initialize", "params": ["capabilities": ["experimentalApi": true], "clientInfo": ["name": "yobo", "title": "Yobo", "version": "0.1.0"]]], to: input.fileHandleForWriting)
+        try send(["id": 0, "method": "initialize", "params": ["capabilities": ["experimentalApi": true], "clientInfo": ["name": "yobo", "title": "Yobo", "version": Bundle.main.yoboVersion]]], to: input.fileHandleForWriting)
         let computer = ComputerTool()
         computer.policyLookup = macPolicy
         var buffer = Data()

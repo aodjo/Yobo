@@ -100,7 +100,7 @@ actor MusicLyricsClient: MusicLyricsProviding {
         if let deadline = blockedUntil[url.host ?? ""], deadline > Date() { throw URLError(.resourceUnavailable) }
         var request = URLRequest(url: url)
         request.timeoutInterval = 6
-        request.setValue("Yobo/0.1.0 (https://github.com/aodjo/Yobo)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Yobo/\(Bundle.main.yoboVersion) (https://github.com/aodjo/Yobo)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, http.statusCode == 429 || http.statusCode == 503 {
             let delay = Self.retryDelay(http.value(forHTTPHeaderField: "Retry-After"))

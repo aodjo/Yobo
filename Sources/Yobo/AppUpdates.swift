@@ -94,7 +94,7 @@ final class AppUpdates: ObservableObject {
     init(defaults: UserDefaults, installed: String? = nil,
          fetch: @escaping () async throws -> YoboRelease? = YoboRelease.latest) {
         self.defaults = defaults
-        self.installed = installed ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        self.installed = installed ?? Bundle.main.yoboVersion
         self.fetch = fetch
     }
 
@@ -241,5 +241,12 @@ struct UpdateSettingsRow: View {
             .disabled(updates.checking)
         }
         .padding(16)
+    }
+}
+
+extension Bundle {
+    /** Marketing version shared by release checks, lyrics requests and agent sessions. */
+    var yoboVersion: String {
+        object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
     }
 }

@@ -14,6 +14,8 @@ swift build -c release
 mkdir -p build/Yobo.app/Contents/MacOS build/Yobo.app/Contents/Resources
 cp .build/release/Yobo build/Yobo.app/Contents/MacOS/Yobo
 cp Resources/Info.plist build/Yobo.app/Contents/Info.plist
+cp LICENSE build/Yobo.app/Contents/Resources/LICENSE
+cp NOTICE build/Yobo.app/Contents/Resources/NOTICE
 if [[ -f Resources/AppIcon.icns ]]; then
     cp Resources/AppIcon.icns build/Yobo.app/Contents/Resources/AppIcon.icns
 fi

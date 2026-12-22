@@ -1,0 +1,14 @@
+Yobo
+
+The source code in Sources/, Tests/, scripts/ and Package.swift is subject
+to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL
+was not distributed with this file, you can obtain one at
+https://mozilla.org/MPL/2.0/.
+
+Source code: https://github.com/aodjo/Yobo
+For published builds, select the source archive for the corresponding
+version at https://github.com/aodjo/Yobo/releases.
+
+The MPL does not grant trademark rights in the Yobo name or logo.
+The app icon and promotional media in Resources/AppIcon.icns and
+docs/assets/ are excluded from the source code license.
